@@ -469,6 +469,21 @@ class StatsScreenTest {
             SleepDurationBucket("Mar", "March", 10, 7.4, 6.4, 1.0, 8.0),
         )
         assertEquals(10.0, sleepDurationBarAxisMax(buckets), 0.0001)
+        assertEquals(
+            10.0,
+            sleepDurationBarAxisMax(listOf(SleepDurationBucket("00", "00:00", 10, 7.4, 7.4, 0.0, 8.0))),
+            0.0001,
+        )
+        assertEquals(
+            10.0,
+            sleepDurationBarAxisMax(listOf(SleepDurationBucket("00", "00:00", 10, 7.5, 7.5, 0.0, 8.0))),
+            0.0001,
+        )
+        assertEquals(
+            12.0,
+            sleepDurationBarAxisMax(listOf(SleepDurationBucket("00", "00:00", 10, 10.2, 10.2, 0.0, 10.8))),
+            0.0001,
+        )
 
         assertEquals(0, bucketIndexAtX(buckets, positionX = 15f, plotLeft = 10f, plotRight = 100f))
         assertEquals(2, bucketIndexAtX(buckets, positionX = 95f, plotLeft = 10f, plotRight = 100f))
@@ -537,6 +552,9 @@ class StatsScreenTest {
         assertEquals(50.0, profile.points[3].weekendPercent, 0.001) // 1 of 2 weekend days
         assertEquals(100.0, profile.points[3].weekdayPercent, 0.001) // 1 of 1 weekday
         assertEquals(0.0, profile.points[12].overallPercent, 0.001)
+        // 14h total sleep across 3 tracked days = 14 / 72 = 19.444...%
+        assertEquals(14.0 / 72.0 * 100.0, profile.overallMeanPercent, 0.001)
+        assertEquals(100.0, hourlyProfileAxisMax(profile), 0.001)
         assertEquals(0, hourlyProfileHourAtX(11f, 10f, 250f))
         assertEquals(23, hourlyProfileHourAtX(249f, 10f, 250f))
         assertNull(hourlyProfileHourAtX(5f, 10f, 250f))

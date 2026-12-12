@@ -468,6 +468,6 @@ private fun <K> calculateSleepDurationBreakdown(
 internal fun sleepDurationBarAxisMax(buckets: List<SleepDurationBucket>): Double {
     val maxVal = buckets.filter(SleepDurationBucket::hasData)
         .maxOfOrNull(SleepDurationBucket::totalSleepHours)
-        ?: return 8.0
-    return (ceil((maxVal + 0.5) / 2.0) * 2.0).coerceAtLeast(8.0)
+        ?: return 10.0
+    return (ceil(maxVal / 2.0) * 2.0).coerceAtLeast(10.0)
 }

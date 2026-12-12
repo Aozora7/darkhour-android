@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,16 +61,23 @@ internal fun HourlySleepProfileSection(
                 fontWeight = FontWeight.SemiBold,
             )
             if (profile.hasData) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (profile.weekdayDays > 0) {
-                        ChartLegendSwatch(label = "Weekdays", color = colors.chartTeal)
-                    }
-                    if (profile.weekendDays > 0) {
-                        ChartLegendSwatch(label = "Weekends", color = colors.circadianForecast)
-                    }
+                Text(
+                    text = "Avg %d%%".format(profile.overallMeanPercent.roundToInt()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (profile.hasData) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (profile.weekdayDays > 0) {
+                    ChartLegendSwatch(label = "Weekdays", color = colors.chartTeal)
+                }
+                if (profile.weekendDays > 0) {
+                    ChartLegendSwatch(label = "Weekends", color = colors.circadianForecast)
                 }
             }
         }
@@ -88,21 +96,14 @@ internal fun HourlySleepProfileChart(
     modifier: Modifier = Modifier,
 ) {
     val points = profile.points
-    val axisMaxPercent = remember(points, profile.weekdayDays, profile.weekendDays) {
-        val maxVal = points.maxOfOrNull { p ->
-            maxOf(
-                if (profile.weekdayDays > 0) p.weekdayPercent else 0.0,
-                if (profile.weekendDays > 0) p.weekendPercent else 0.0,
-            )
-        } ?: 0.0
-        (ceil((maxVal + 5.0) / 20.0) * 20.0).coerceIn(40.0, 100.0)
-    }
+    val axisMaxPercent = remember(profile) { hourlyProfileAxisMax(profile) }
     var selectedHour by remember(profile) { mutableStateOf<Int?>(null) }
 
     val weekdayLine = remember { Path() }
     val weekdayFill = remember { Path() }
     val weekendLine = remember { Path() }
     val weekendFill = remember { Path() }
+    val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
     val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val titlePaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
@@ -112,6 +113,7 @@ internal fun HourlySleepProfileChart(
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val referenceColor = labelColor.copy(alpha = 0.5f)
     val weekdayColor = colors.chartTeal
     val weekendColor = colors.circadianForecast
     val dotOuterColor = colors.chartPeakDotOuter
@@ -194,6 +196,18 @@ internal fun HourlySleepProfileChart(
                     lineX,
                     bottom + 16.dp.toPx(),
                     textPaint,
+                )
+            }
+
+            // Overall 24-hour average baseline (behind curves)
+            if (profile.overallMeanPercent in 0.0..axisMaxPercent) {
+                val meanY = y(profile.overallMeanPercent)
+                drawLine(
+                    color = referenceColor,
+                    start = Offset(left, meanY),
+                    end = Offset(right, meanY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = dashedEffect,
                 )
             }
 
@@ -299,6 +313,16 @@ internal fun HourlySleepProfileChart(
             }
         }
     }
+}
+
+internal fun hourlyProfileAxisMax(profile: HourlySleepProfile): Double {
+    val maxVal = profile.points.maxOfOrNull { p ->
+        maxOf(
+            if (profile.weekdayDays > 0) p.weekdayPercent else 0.0,
+            if (profile.weekendDays > 0) p.weekendPercent else 0.0,
+        )
+    } ?: 0.0
+    return (ceil(maxVal / 20.0) * 20.0).coerceIn(80.0, 100.0)
 }
 
 internal fun hourlyProfileHourAtX(

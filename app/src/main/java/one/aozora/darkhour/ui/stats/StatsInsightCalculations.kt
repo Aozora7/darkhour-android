@@ -26,6 +26,13 @@ internal data class HourlySleepProfile(
 ) {
     val hasData: Boolean
         get() = weekdayDays > 0 || weekendDays > 0
+
+    val overallMeanPercent: Double
+        get() = if (hasData && points.isNotEmpty()) {
+            points.map(HourlySleepPoint::overallPercent).average()
+        } else {
+            0.0
+        }
 }
 
 internal data class RangedCircadianSummary(
