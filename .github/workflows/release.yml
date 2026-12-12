@@ -1,0 +1,189 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to publish (e.g. 1.3.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          echo "value=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.value }}
+
+      - name: Validate tag and extract release notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          build_gradle = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          version_match = re.search(r'versionName\s*=\s*"([^"]+)"', build_gradle)
+          if not version_match:
+              sys.exit("Could not find versionName in app/build.gradle.kts")
+          version_name = version_match.group(1)
+          if version_name != tag:
+              sys.exit(
+                  f"Tag '{tag}' does not match app/build.gradle.kts versionName '{version_name}'"
+              )
+
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          heading = re.compile(
+              rf"^##\s+\[?{re.escape(tag)}\]?(?:\s+-\s+.*)?\s*$",
+              re.MULTILINE,
+          )
+          match = heading.search(changelog)
+          if not match:
+              sys.exit(f"No changelog section found for '{tag}' in CHANGELOG.md")
+
+          start = match.end()
+          next_heading = re.search(r"^##\s+", changelog[start:], re.MULTILINE)
+          body = changelog[start : start + next_heading.start()] if next_heading else changelog[start:]
+          body = body.strip()
+          if not body:
+              sys.exit(f"Changelog section for '{tag}' in CHANGELOG.md is empty")
+
+          pathlib.Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          print(f"Validated version {tag} and extracted {len(body.splitlines())} lines of release notes.")
+          PY
+
+      - name: Set up JDK 11 (project toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Set up JDK 21 (Gradle daemon)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure release signing
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib, sys
+
+          def escape_prop(value: str) -> str:
+              return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+
+          keystore_b64 = os.environ.get("RELEASE_KEYSTORE_BASE64", "").strip()
+          store_password = os.environ.get("RELEASE_STORE_PASSWORD", "")
+          key_alias = os.environ.get("RELEASE_KEY_ALIAS", "")
+          key_password = os.environ.get("RELEASE_KEY_PASSWORD", "")
+          if not all([keystore_b64, store_password, key_alias, key_password]):
+              sys.exit(
+                  "Missing signing secrets: configure RELEASE_KEYSTORE_BASE64, "
+                  "RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD."
+              )
+
+          keystore_path = pathlib.Path("keys/keystore")
+          keystore_path.parent.mkdir(parents=True, exist_ok=True)
+          keystore_path.write_bytes(base64.b64decode(keystore_b64))
+
+          pathlib.Path("keystore.properties").write_text(
+              f"storeFile=keys/keystore\n"
+              f"storePassword={escape_prop(store_password)}\n"
+              f"keyAlias={escape_prop(key_alias)}\n"
+              f"keyPassword={escape_prop(key_password)}\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Run tests and build signed release APK
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew test :app:assembleRelease
+
+      - name: Verify signed APK
+        id: apk
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          APK_PATH="app/build/outputs/apk/release/Dark-Hour-${RELEASE_TAG}.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "Expected release APK not found at $APK_PATH"
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_PATH"
+          fi
+          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up signing files
+        if: always()
+        shell: bash
+        run: rm -f keystore.properties keys/keystore
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+        run: |
+          EXTRA_ARGS=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "Dark Hour $RELEASE_TAG" --notes-file release-notes.md
+            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --title "Dark Hour $RELEASE_TAG" \
+              --notes-file release-notes.md \
+              --verify-tag \
+              "${EXTRA_ARGS[@]}"
+          fi
