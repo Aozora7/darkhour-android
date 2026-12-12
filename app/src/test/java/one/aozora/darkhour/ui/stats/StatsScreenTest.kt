@@ -418,17 +418,55 @@ class StatsScreenTest {
     }
 
     @Test
+    fun gapExclusionDropsThreePlusDayGapsFromNumeratorAndDenominator() {
+        val records = listOf(
+            // Jun 10 (8h)
+            record(start = "2026-06-10T00:00:00Z", end = "2026-06-10T08:00:00Z", durationHours = 8.0, minutesAsleep = 480),
+            // 2-day zero-sleep stretch: Jun 11, Jun 12 (< 3 days -> KEPT as tracked days!)
+            // Jun 13 (8h)
+            record(start = "2026-06-13T00:00:00Z", end = "2026-06-13T08:00:00Z", durationHours = 8.0, minutesAsleep = 480),
+            // 3-day zero-sleep gap: Jun 14, Jun 15, Jun 16 (>= 3 days -> EXCLUDED!)
+            // Jun 17 (8h)
+            record(start = "2026-06-17T00:00:00Z", end = "2026-06-17T08:00:00Z", durationHours = 8.0, minutesAsleep = 480),
+            // 30-day multi-month gap: Jun 18 .. Jul 17 (>= 3 days -> EXCLUDED!)
+            // Jul 18 (6h)
+            record(start = "2026-07-18T00:00:00Z", end = "2026-07-18T06:00:00Z", durationHours = 6.0, minutesAsleep = 360),
+        )
+
+        val tracked = trackedCalendarDaysByEndDate(records)
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 6, 10),
+                LocalDate.of(2026, 6, 11),
+                LocalDate.of(2026, 6, 12),
+                LocalDate.of(2026, 6, 13),
+                LocalDate.of(2026, 6, 17),
+                LocalDate.of(2026, 7, 18),
+            ),
+            tracked,
+        )
+
+        val monthly = calculateMonthlySleepDuration(records)
+        val june = monthly.buckets[5]
+        val july = monthly.buckets[6]
+        // June: 5 tracked days (Jun 10, 11, 12, 13, 17) with 24h total -> 4.8h (NOT diluted by Jun 1-9 or Jun 14-30!)
+        assertEquals(5, june.dayCount)
+        assertEquals(24.0 / 5.0, june.totalSleepHours, 0.0001)
+        // July: 1 tracked day (Jul 18) with 6h -> 6.0h (NOT diluted by Jul 1-17 or Jul 19-31!)
+        assertEquals(1, july.dayCount)
+        assertEquals(6.0, july.totalSleepHours, 0.0001)
+        // Overall: 30h across 6 tracked days -> 5.0h
+        assertEquals(30.0 / 6.0, monthly.overallMeanHours, 0.0001)
+    }
+
+    @Test
     fun durationChartAxisAndBucketSelectionHandlePartialData() {
         val buckets = listOf(
             SleepDurationBucket("Jan", "January", 10, 8.1, 7.0, 1.1, 8.6),
             SleepDurationBucket("Feb", "February", 0, 0.0, 0.0, 0.0, 0.0),
             SleepDurationBucket("Mar", "March", 10, 7.4, 6.4, 1.0, 8.0),
         )
-        assertEquals(9.0, weekdaySleepAxisMax(buckets), 0.0001)
-        val range = monthlySleepAxisRange(buckets)
-        assertTrue(range.min <= 7.0)
-        assertTrue(range.max >= 8.5)
-        assertTrue(range.max - range.min >= 1.5)
+        assertEquals(10.0, sleepDurationBarAxisMax(buckets), 0.0001)
 
         assertEquals(0, bucketIndexAtX(buckets, positionX = 15f, plotLeft = 10f, plotRight = 100f))
         assertEquals(2, bucketIndexAtX(buckets, positionX = 95f, plotLeft = 10f, plotRight = 100f))

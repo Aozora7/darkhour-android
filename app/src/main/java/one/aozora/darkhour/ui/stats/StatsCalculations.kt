@@ -14,7 +14,6 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 internal const val STATS_CSF_SMOOTHING_DAYS = 14.0
@@ -253,11 +252,6 @@ internal data class SleepDurationBreakdown(
         get() = buckets.any(SleepDurationBucket::hasData)
 }
 
-internal data class SleepDurationAxisRange(
-    val min: Double,
-    val max: Double,
-)
-
 internal fun SleepRecord.endLocalDate(): LocalDate {
     val offset = endZoneOffset ?: startZoneOffset ?: ZoneOffset.UTC
     return endTime.atOffset(offset).toLocalDate()
@@ -416,25 +410,9 @@ private fun <K> calculateSleepDurationBreakdown(
     )
 }
 
-internal fun weekdaySleepAxisMax(buckets: List<SleepDurationBucket>): Double {
+internal fun sleepDurationBarAxisMax(buckets: List<SleepDurationBucket>): Double {
     val maxVal = buckets.filter(SleepDurationBucket::hasData)
         .maxOfOrNull(SleepDurationBucket::totalSleepHours)
         ?: return 8.0
-    return ceil(maxVal + 0.5).coerceAtLeast(8.0)
-}
-
-internal fun monthlySleepAxisRange(buckets: List<SleepDurationBucket>): SleepDurationAxisRange {
-    val values = buckets.filter(SleepDurationBucket::hasData)
-        .map(SleepDurationBucket::totalSleepHours)
-    if (values.isEmpty()) return SleepDurationAxisRange(min = 6.0, max = 9.0)
-    val rawMin = values.min()
-    val rawMax = values.max()
-    var minBound = (floor((rawMin - 0.35) * 2.0) / 2.0).coerceAtLeast(0.0)
-    var maxBound = ceil((rawMax + 0.35) * 2.0) / 2.0
-    if (maxBound - minBound < 1.5) {
-        val mid = (minBound + maxBound) / 2.0
-        minBound = (floor((mid - 0.75) * 2.0) / 2.0).coerceAtLeast(0.0)
-        maxBound = minBound + 1.5
-    }
-    return SleepDurationAxisRange(min = minBound, max = maxBound)
+    return (ceil((maxVal + 0.5) / 2.0) * 2.0).coerceAtLeast(8.0)
 }

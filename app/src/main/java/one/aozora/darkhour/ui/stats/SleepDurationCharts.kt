@@ -24,12 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -47,6 +43,34 @@ internal fun WeekdaySleepChartSection(
     breakdown: SleepDurationBreakdown,
     modifier: Modifier = Modifier,
 ) {
+    SleepDurationBarSection(
+        title = "Sleep by day of week",
+        breakdown = breakdown,
+        chartTestTag = "weekday_sleep_chart",
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun MonthlySleepChartSection(
+    breakdown: SleepDurationBreakdown,
+    modifier: Modifier = Modifier,
+) {
+    SleepDurationBarSection(
+        title = "Sleep by month",
+        breakdown = breakdown,
+        chartTestTag = "monthly_sleep_chart",
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SleepDurationBarSection(
+    title: String,
+    breakdown: SleepDurationBreakdown,
+    chartTestTag: String,
+    modifier: Modifier = Modifier,
+) {
     val colors = DarkHourTheme.colors
     Column(
         modifier = modifier,
@@ -58,7 +82,7 @@ internal fun WeekdaySleepChartSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Sleep by day of week",
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -79,8 +103,9 @@ internal fun WeekdaySleepChartSection(
                 }
             }
         }
-        WeekdaySleepChart(
+        SleepDurationBarChart(
             breakdown = breakdown,
+            chartTestTag = chartTestTag,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(210.dp),
@@ -89,48 +114,13 @@ internal fun WeekdaySleepChartSection(
 }
 
 @Composable
-internal fun MonthlySleepChartSection(
+internal fun SleepDurationBarChart(
     breakdown: SleepDurationBreakdown,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Sleep by month",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (breakdown.hasData) {
-                Text(
-                    text = "Avg %.1f h".format(breakdown.overallMeanHours),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        MonthlySleepChart(
-            breakdown = breakdown,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp),
-        )
-    }
-}
-
-@Composable
-internal fun WeekdaySleepChart(
-    breakdown: SleepDurationBreakdown,
+    chartTestTag: String,
     modifier: Modifier = Modifier,
 ) {
     val buckets = breakdown.buckets
-    val axisMax = remember(buckets) { weekdaySleepAxisMax(buckets) }
+    val axisMax = remember(buckets) { sleepDurationBarAxisMax(buckets) }
     var selectedIndex by remember(breakdown) { mutableStateOf<Int?>(null) }
 
     val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
@@ -152,7 +142,7 @@ internal fun WeekdaySleepChart(
     val tooltipText = colors.chartTooltipText
 
     Surface(
-        modifier = modifier.testTag("weekday_sleep_chart"),
+        modifier = modifier.testTag(chartTestTag),
         shape = MaterialTheme.shapes.medium,
         color = backgroundColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
@@ -222,9 +212,12 @@ internal fun WeekdaySleepChart(
 
             // Bars
             val slotWidth = (right - left) / buckets.size.coerceAtLeast(1)
-            val barWidth = (slotWidth * 0.54f).coerceIn(10.dp.toPx(), 34.dp.toPx())
-            val barCornerPx = 4.dp.toPx()
+            val barWidth = (slotWidth * 0.58f).coerceIn(8.dp.toPx(), 34.dp.toPx())
+            val barCornerPx = 3.5.dp.toPx().coerceAtMost(barWidth / 2f)
             val barRadius = CornerRadius(barCornerPx)
+            val showBarValueLabels = selectedIndex == null && slotWidth >= 22.dp.toPx()
+            val useFullShortLabels = slotWidth >= 24.dp.toPx()
+            val valueLabelTextSize = if (buckets.size > 8) 8.dp.toPx() else 9.dp.toPx()
 
             buckets.forEachIndexed { index, bucket ->
                 val centerX = left + slotWidth * (index + 0.5f)
@@ -271,9 +264,9 @@ internal fun WeekdaySleepChart(
                         )
                     }
 
-                    if (selectedIndex == null) {
+                    if (showBarValueLabels) {
                         textPaint.color = labelColor.toArgb()
-                        textPaint.textSize = 9.dp.toPx()
+                        textPaint.textSize = valueLabelTextSize
                         textPaint.textAlign = Paint.Align.CENTER
                         drawContext.canvas.nativeCanvas.drawText(
                             "%.1f".format(bucket.totalSleepHours),
@@ -285,11 +278,12 @@ internal fun WeekdaySleepChart(
                 }
 
                 // X-axis label
+                val xLabel = if (useFullShortLabels) bucket.label else bucket.label.take(1)
                 textPaint.color = (if (isSelected) activeLabelColor else labelColor).toArgb()
                 textPaint.textSize = 10.dp.toPx()
                 textPaint.textAlign = Paint.Align.CENTER
                 drawContext.canvas.nativeCanvas.drawText(
-                    bucket.label,
+                    xLabel,
                     centerX,
                     bottom + 16.dp.toPx(),
                     textPaint,
@@ -306,216 +300,6 @@ internal fun WeekdaySleepChart(
                         overallMeanHours = breakdown.overallMeanHours,
                         showNapSplit = breakdown.hasNaps,
                         anchorX = centerX,
-                        left = left,
-                        right = right,
-                        top = top,
-                        backgroundColor = tooltipBackground,
-                        borderColor = tooltipBorder,
-                        textColor = tooltipText,
-                        titlePaint = titlePaint,
-                        detailPaint = textPaint,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MonthlySleepChart(
-    breakdown: SleepDurationBreakdown,
-    modifier: Modifier = Modifier,
-) {
-    val buckets = breakdown.buckets
-    val axisRange = remember(buckets) { monthlySleepAxisRange(buckets) }
-    var selectedIndex by remember(breakdown) { mutableStateOf<Int?>(null) }
-
-    val linePath = remember { Path() }
-    val fillPath = remember { Path() }
-    val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    val titlePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    }
-    val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
-
-    val colors = DarkHourTheme.colors
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val activeLabelColor = MaterialTheme.colorScheme.onSurface
-    val referenceColor = labelColor.copy(alpha = 0.5f)
-    val seriesColor = colors.chartTeal
-    val dotOuterColor = colors.chartPeakDotOuter
-    val tooltipBackground = colors.chartTooltipBackground
-    val tooltipBorder = colors.chartTooltipBorder
-    val tooltipText = colors.chartTooltipText
-
-    Surface(
-        modifier = modifier.testTag("monthly_sleep_chart"),
-        shape = MaterialTheme.shapes.medium,
-        color = backgroundColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(buckets) {
-                    observeChartPresses(
-                        onPosition = { positionX ->
-                            selectedIndex = bucketIndexAtX(
-                                buckets = buckets,
-                                positionX = positionX,
-                                plotLeft = 44.dp.toPx(),
-                                plotRight = size.width - 14.dp.toPx(),
-                            )
-                        },
-                        onGestureCancelled = { selectedIndex = null },
-                    )
-                },
-        ) {
-            if (!breakdown.hasData) {
-                drawCenteredMessage("Not enough data", labelColor, textPaint)
-                return@Canvas
-            }
-
-            val left = 44.dp.toPx()
-            val right = size.width - 14.dp.toPx()
-            val top = 26.dp.toPx()
-            val bottom = size.height - 28.dp.toPx()
-            if (right <= left || bottom <= top) return@Canvas
-
-            val yMin = axisRange.min
-            val yMax = axisRange.max
-            val ySpan = (yMax - yMin).coerceAtLeast(0.5)
-            val slotWidth = (right - left) / buckets.size.coerceAtLeast(1)
-
-            fun x(index: Int): Float = left + slotWidth * (index + 0.5f)
-            fun y(hours: Double): Float =
-                bottom - (((hours - yMin) / ySpan) * (bottom - top)).toFloat().coerceIn(0f, bottom - top)
-
-            // Gridlines & Y ticks
-            val gridSteps = 4
-            for (step in 0..gridSteps) {
-                val frac = step.toFloat() / gridSteps
-                val lineY = bottom - frac * (bottom - top)
-                drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
-                if (step == 0 || step == gridSteps / 2 || step == gridSteps) {
-                    val value = yMin + ySpan * frac
-                    textPaint.color = labelColor.toArgb()
-                    textPaint.textSize = 10.dp.toPx()
-                    textPaint.textAlign = Paint.Align.RIGHT
-                    drawContext.canvas.nativeCanvas.drawText(
-                        "%.1fh".format(value),
-                        left - 8.dp.toPx(),
-                        lineY + 3.5.dp.toPx(),
-                        textPaint,
-                    )
-                }
-            }
-
-            // Overall mean reference line
-            if (breakdown.overallMeanHours in yMin..yMax) {
-                val meanY = y(breakdown.overallMeanHours)
-                drawLine(
-                    color = referenceColor,
-                    start = Offset(left, meanY),
-                    end = Offset(right, meanY),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = dashedEffect,
-                )
-            }
-
-            // Connected contiguous segments (handles partial-year ranges cleanly)
-            val fillBrush = Brush.verticalGradient(
-                colors = listOf(seriesColor.copy(alpha = 0.22f), Color.Transparent),
-                startY = top,
-                endY = bottom,
-            )
-            var segStart = -1
-            fun flushSegment(endInclusive: Int) {
-                if (segStart < 0) return
-                if (endInclusive > segStart) {
-                    linePath.reset()
-                    fillPath.reset()
-                    for (i in segStart..endInclusive) {
-                        val px = x(i)
-                        val py = y(buckets[i].totalSleepHours)
-                        if (i == segStart) {
-                            linePath.moveTo(px, py)
-                            fillPath.moveTo(px, bottom)
-                            fillPath.lineTo(px, py)
-                        } else {
-                            linePath.lineTo(px, py)
-                            fillPath.lineTo(px, py)
-                        }
-                    }
-                    fillPath.lineTo(x(endInclusive), bottom)
-                    fillPath.close()
-                    drawPath(path = fillPath, brush = fillBrush)
-                    drawPath(
-                        path = linePath,
-                        color = seriesColor,
-                        style = Stroke(
-                            width = 2.25.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        ),
-                    )
-                }
-                segStart = -1
-            }
-
-            buckets.forEachIndexed { index, bucket ->
-                if (bucket.hasData) {
-                    if (segStart < 0) segStart = index
-                } else {
-                    flushSegment(index - 1)
-                }
-            }
-            flushSegment(buckets.lastIndex)
-
-            // X labels & data point dots
-            val useFullShortLabels = slotWidth >= 26.dp.toPx()
-            buckets.forEachIndexed { index, bucket ->
-                val cx = x(index)
-                val isSelected = selectedIndex == index
-                if (bucket.hasData) {
-                    val cy = y(bucket.totalSleepHours)
-                    if (isSelected) {
-                        drawLine(
-                            color = seriesColor.copy(alpha = 0.55f),
-                            start = Offset(cx, top),
-                            end = Offset(cx, bottom),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                        drawCircle(dotOuterColor, radius = 5.5.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(seriesColor, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
-                    } else {
-                        drawCircle(backgroundColor, radius = 4.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(seriesColor, radius = 2.75.dp.toPx(), center = Offset(cx, cy))
-                    }
-                }
-                val xLabel = if (useFullShortLabels) bucket.label else bucket.label.take(1)
-                textPaint.color = (if (isSelected) activeLabelColor else labelColor).toArgb()
-                textPaint.textSize = 10.dp.toPx()
-                textPaint.textAlign = Paint.Align.CENTER
-                drawContext.canvas.nativeCanvas.drawText(
-                    xLabel,
-                    cx,
-                    bottom + 16.dp.toPx(),
-                    textPaint,
-                )
-            }
-
-            // Tooltip
-            selectedIndex?.let { index ->
-                val bucket = buckets.getOrNull(index)
-                if (bucket != null && bucket.hasData) {
-                    drawDurationTooltip(
-                        bucket = bucket,
-                        overallMeanHours = breakdown.overallMeanHours,
-                        showNapSplit = breakdown.hasNaps,
-                        anchorX = x(index),
                         left = left,
                         right = right,
                         top = top,
@@ -560,7 +344,6 @@ internal fun bucketIndexAtX(
     val slotWidth = (plotRight - plotLeft) / buckets.size
     val rawIndex = ((positionX - plotLeft) / slotWidth).toInt().coerceIn(0, buckets.lastIndex)
     if (buckets[rawIndex].hasData) return rawIndex
-    // Snap to nearest populated bucket if user taps near an empty slot
     return buckets.indices
         .filter { buckets[it].hasData }
         .minByOrNull { abs(it - rawIndex) }
