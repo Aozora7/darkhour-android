@@ -929,6 +929,72 @@ class ActogramLayoutTest {
         assertEquals(newMaxScroll, unclampedTarget.coerceIn(0f, newMaxScroll), 0.001f)
     }
 
+    @Test
+    fun hiddenCircadianOverlayIsNotHitTestedAndAllowsScheduleBeneath() {
+        val date = LocalDate.parse("2026-06-16")
+        val sleep = record(date, 1.0, 4.0)
+        val layout = ActogramLayoutEngine.build(
+            records = listOf(sleep),
+            circadianDays = listOf(circadian(date, sleep, 10.0, 14.0)),
+            scheduleEntries = listOf(
+                schedule(start = LocalTime.of(10, 0), end = LocalTime.of(14, 0), days = setOf(DayOfWeek.TUESDAY)),
+            ),
+            minimumRows = 1,
+        )
+        val rows = layout.rowsForDisplay(ActogramOrder.OLDEST_FIRST, minimumRows = 1)
+        val hiddenOverlayOptions = ActogramDisplayOptions(
+            order = ActogramOrder.OLDEST_FIRST,
+            showCircadianOverlay = false,
+            showSchedule = true,
+        )
+        val hiddenBothOptions = hiddenOverlayOptions.copy(showSchedule = false)
+
+        val scheduleHit = hitTestActogram(
+            rows = rows,
+            options = hiddenOverlayOptions,
+            rowHours = 24.0,
+            canvasWidth = 1_000f,
+            position = Offset(545f, 41f),
+            density = 1f,
+            labelWidthPx = 100f,
+        )
+        val noHit = hitTestActogram(
+            rows = rows,
+            options = hiddenBothOptions,
+            rowHours = 24.0,
+            canvasWidth = 1_000f,
+            position = Offset(545f, 41f),
+            density = 1f,
+            labelWidthPx = 100f,
+        )
+
+        assertTrue(scheduleHit is ActogramSelection.Schedule)
+        assertNull(noHit)
+    }
+
+    @Test
+    fun actogramMaxScrollOffsetAppliesBottomClearanceWithoutOverscrollingShortHistory() {
+        val longMaxScroll = calculateActogramMaxScrollOffset(
+            realRowCount = 30,
+            rowHeightPx = 30f,
+            viewportHeightPx = 600f,
+            axisHeightPx = 30f,
+            minimumHeightPx = 240f,
+            bottomPaddingPx = 80f,
+        )
+        val shortMaxScroll = calculateActogramMaxScrollOffset(
+            realRowCount = 5,
+            rowHeightPx = 30f,
+            viewportHeightPx = 600f,
+            axisHeightPx = 30f,
+            minimumHeightPx = 240f,
+            bottomPaddingPx = 80f,
+        )
+
+        assertEquals(410f, longMaxScroll, 0.001f)
+        assertEquals(0f, shortMaxScroll, 0.001f)
+    }
+
     private fun ActogramDisplayRow.dataRow(): ActogramRow =
         (this as ActogramDisplayRow.Data).row
 

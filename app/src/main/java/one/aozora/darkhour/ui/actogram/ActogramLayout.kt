@@ -106,7 +106,7 @@ object ActogramLayoutEngine {
         require(rowHours > 0.0)
         require(minimumRows > 0)
 
-        return if (kotlin.math.abs(rowHours - 24.0) < 0.0001) {
+        return if (!isTauMode(rowHours)) {
             buildCalendarRows(records, circadianDays, scheduleEntries, minimumRows, referenceDate)
         } else {
             buildFixedDurationRows(records, circadianDays, scheduleEntries, rowHours, minimumRows, referenceDate)

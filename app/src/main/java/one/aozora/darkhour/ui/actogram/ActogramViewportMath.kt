@@ -1,9 +1,25 @@
 package one.aozora.darkhour.ui.actogram
 
 import android.graphics.Paint
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
+
+internal object ActogramMetricsDefaults {
+    const val AxisHeightDp = 30f
+    const val RightPaddingDp = 10f
+    const val MinimumContentHeightDp = 240f
+    const val SleepBlockHeightRatio = 0.62f
+    const val MinSleepBlockHeightDp = 5f
+    const val TauEpsilonHours = 0.0001
+}
+
+internal fun isTauMode(rowHours: Double): Boolean =
+    abs(rowHours - 24.0) >= ActogramMetricsDefaults.TauEpsilonHours
+
+internal fun sleepBlockHeightPx(rowHeightPx: Float, density: Float): Float =
+    (rowHeightPx * ActogramMetricsDefaults.SleepBlockHeightRatio)
+        .coerceAtLeast(ActogramMetricsDefaults.MinSleepBlockHeightDp * density)
 
 internal fun calculateZoomAnchorRow(
     currentScroll: Float,
@@ -25,21 +41,36 @@ internal fun calculateZoomAnchoredScroll(
     return (axisHeight + anchoredRow.coerceAtLeast(0f) * newRowHeight - focalY).coerceAtLeast(0f)
 }
 
+internal fun calculateActogramContentHeight(
+    realRowCount: Int,
+    rowHeightPx: Float,
+    viewportHeightPx: Float,
+    axisHeightPx: Float,
+    minimumHeightPx: Float,
+    bottomPaddingPx: Float = 0f,
+): Float {
+    if (rowHeightPx <= 0f) return maxOf(viewportHeightPx, minimumHeightPx)
+    val contentForRealRows = axisHeightPx + rowHeightPx * realRowCount.coerceAtLeast(0) +
+        bottomPaddingPx.coerceAtLeast(0f)
+    return maxOf(viewportHeightPx, minimumHeightPx, contentForRealRows)
+}
+
 internal fun calculateActogramMaxScrollOffset(
     realRowCount: Int,
     rowHeightPx: Float,
     viewportHeightPx: Float,
     axisHeightPx: Float,
     minimumHeightPx: Float,
+    bottomPaddingPx: Float = 0f,
 ): Float {
     if (rowHeightPx <= 0f) return 0f
-    val rowsNeededForViewport = ceil(
-        ((viewportHeightPx - axisHeightPx).coerceAtLeast(0f) / rowHeightPx).toDouble(),
-    ).toInt()
-    val displayRowCount = max(realRowCount, rowsNeededForViewport)
-    val contentHeight = max(
-        max(viewportHeightPx, minimumHeightPx),
-        axisHeightPx + rowHeightPx * displayRowCount,
+    val contentHeight = calculateActogramContentHeight(
+        realRowCount = realRowCount,
+        rowHeightPx = rowHeightPx,
+        viewportHeightPx = viewportHeightPx,
+        axisHeightPx = axisHeightPx,
+        minimumHeightPx = minimumHeightPx,
+        bottomPaddingPx = bottomPaddingPx,
     )
     return (contentHeight - viewportHeightPx).coerceAtLeast(0f)
 }

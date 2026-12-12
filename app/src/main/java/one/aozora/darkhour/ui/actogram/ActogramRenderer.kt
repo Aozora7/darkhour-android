@@ -16,7 +16,6 @@ import one.aozora.darkhour.ui.theme.DarkHourColors
 import one.aozora.darkhour.ui.theme.DarkHourDarkColors
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.math.abs
 
 internal class ActogramDrawPaints {
     val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -45,17 +44,19 @@ internal fun DrawScope.drawActogram(
     use24HourTime: Boolean,
     useIsoDateTime: Boolean,
     labelWidth: Float,
+    reservedLeftAxisPx: Float = 0f,
     colors: DarkHourColors = DarkHourDarkColors,
     paints: ActogramDrawPaints = ActogramDrawPaints(),
 ) {
-    val axisHeight = 30.dp.toPx()
+    val axisHeight = ActogramMetricsDefaults.AxisHeightDp.dp.toPx()
     val rowHeight = rowHeightDp.dp.toPx()
-    val tauMode = abs(layout.rowHours - 24.0) >= 0.0001
-    val rightPadding = 10.dp.toPx()
+    val tauMode = isTauMode(layout.rowHours)
+    val rightPadding = ActogramMetricsDefaults.RightPaddingDp.dp.toPx()
     val plotWidth = (size.width - labelWidth - rightPadding).coerceAtLeast(1f)
     val displayedHours = layout.rowHours * if (options.doublePlot) 2.0 else 1.0
     val hourWidth = plotWidth / displayedHours.toFloat()
     val currentDate = LocalDate.now(layout.zoneOffset)
+    val blockHeight = sleepBlockHeightPx(rowHeight, density)
     drawRect(colors.actogramBackground)
     drawHourAxis(
         left = labelWidth,
@@ -64,6 +65,7 @@ internal fun DrawScope.drawActogram(
         displayedHours = displayedHours,
         rowHours = layout.rowHours,
         use24HourTime = use24HourTime,
+        reservedLeftAxisPx = reservedLeftAxisPx,
         textColor = colors.actogramAxisText,
         paint = paints.axisPaint,
     )
@@ -80,7 +82,6 @@ internal fun DrawScope.drawActogram(
             val row = displayRow.dataRowOrNull()
             val top = axisHeight + index * rowHeight - verticalScrollOffset
             val centerY = top + rowHeight / 2f
-            val blockHeight = (rowHeight * 0.62f).coerceAtLeast(5.dp.toPx())
 
             drawRect(
                 color = if (index % 2 == 0) colors.actogramRowEven else colors.actogramRowOdd,
@@ -248,6 +249,7 @@ private fun DrawScope.drawHourAxis(
     displayedHours: Double,
     rowHours: Double,
     use24HourTime: Boolean,
+    reservedLeftAxisPx: Float,
     textColor: Color,
     paint: Paint,
 ) {
@@ -256,13 +258,14 @@ private fun DrawScope.drawHourAxis(
     val hourWidth = plotWidth / displayedHours.toFloat()
     val rightEdge = size.width - 4.dp.toPx()
     for (hour in 0..displayedHours.toInt() step 6) {
-        val label = if (abs(rowHours - 24.0) < 0.0001) {
+        val label = if (!isTauMode(rowHours)) {
             formatActogramAxisHour(hour, use24HourTime)
         } else {
             "+$hour"
         }
         val halfWidth = paint.measureText(label) / 2f
         val x = (left + hour * hourWidth).coerceAtMost((rightEdge - halfWidth).coerceAtLeast(left))
+        if (x - halfWidth < reservedLeftAxisPx) continue
         drawContext.canvas.nativeCanvas.drawText(
             label,
             x,

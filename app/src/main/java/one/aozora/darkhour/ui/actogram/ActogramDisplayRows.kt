@@ -102,7 +102,7 @@ internal fun ActogramDisplayRow.label(
 ): String =
     when (this) {
         is ActogramDisplayRow.Legend -> label
-        is ActogramDisplayRow.Data -> if (kotlin.math.abs(rowHours - 24.0) < 0.0001) {
+        is ActogramDisplayRow.Data -> if (!isTauMode(rowHours)) {
             formatActogramDate(row.date, useIsoDateTime)
         } else {
             formatActogramRowLabel(row.startTime, zoneOffset, use24HourTime, useIsoDateTime)

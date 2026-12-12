@@ -29,6 +29,7 @@ internal class ActogramGestureTracker(
     private val viewportHeightPx: Float,
     private val minimumHeightPx: Float,
     private val realRowCount: Int,
+    private val bottomPaddingPx: Float = 0f,
 ) {
     private var internalScrollPx = initialScrollPx
     private var internalRowHeightDp = initialRowHeightDp
@@ -115,6 +116,7 @@ internal class ActogramGestureTracker(
             viewportHeightPx = viewportHeightPx,
             axisHeightPx = axisHeightPx,
             minimumHeightPx = minimumHeightPx,
+            bottomPaddingPx = bottomPaddingPx,
         )
 
     private fun frame(

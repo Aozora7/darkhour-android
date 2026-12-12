@@ -8,15 +8,20 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,16 +29,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.BuildConfig
+import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HistoryPermissionState
 import one.aozora.darkhour.ui.LocalActogramDisplay
 import one.aozora.darkhour.ui.LocalAppSettings
+import one.aozora.darkhour.ui.LocalDeveloperCircadian
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalScheduleState
-import one.aozora.darkhour.ui.LocalDeveloperCircadian
 import one.aozora.darkhour.ui.theme.DarkHourIcons
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 
@@ -76,8 +83,46 @@ fun ActogramScreen(
                 onSelectionChange = { selection = it },
                 onRowHeightChange = { onOptionsChange(options.copy(rowHeightDp = it)) },
                 onTransformingChange = onTransformingChange,
+                reservedLeftAxisWidth = 40.dp,
                 modifier = Modifier.fillMaxSize().testTag("actogram_canvas"),
             )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .height(ActogramMetricsDefaults.AxisHeightDp.dp)
+                    .padding(start = 4.dp, top = 2.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 34.dp, height = 24.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(role = Role.Button, onClick = { showOptions = true })
+                        .testTag("actogram_options"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = DarkHourIcons.Tune,
+                        contentDescription = "Visualization options",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            if (BuildConfig.DEBUG) {
+                SmallFloatingActionButton(
+                    onClick = { showDeveloperTools = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .testTag("circadian_developer_tools"),
+                    containerColor = colors.developerFabContainer,
+                    contentColor = colors.developerFabContent,
+                ) {
+                    Icon(Icons.Outlined.Build, contentDescription = "Circadian developer tools")
+                }
+            }
             if (
                 healthConnect.dataRange.extendsBeyondDefaultPeriod &&
                 healthConnect.historyPermissionState == HistoryPermissionState.AVAILABLE_NOT_GRANTED &&
@@ -96,28 +141,6 @@ fun ActogramScreen(
                         .padding(horizontal = 12.dp, vertical = 36.dp)
                         .testTag("actogram_history_callout"),
                 )
-            }
-            FloatingActionButton(
-                onClick = { showOptions = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .testTag("actogram_options"),
-            ) {
-                Icon(DarkHourIcons.Tune, contentDescription = "Visualization options")
-            }
-            if (BuildConfig.DEBUG) {
-                FloatingActionButton(
-                    onClick = { showDeveloperTools = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 84.dp)
-                        .testTag("circadian_developer_tools"),
-                    containerColor = colors.developerFabContainer,
-                    contentColor = colors.developerFabContent,
-                ) {
-                    Icon(Icons.Outlined.Build, contentDescription = "Circadian developer tools")
-                }
             }
         }
         AnimatedVisibility(

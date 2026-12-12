@@ -196,6 +196,75 @@ class ActogramGestureTrackerTest {
         (zoomInFrames + zoomOutFrames).forEach(::assertFrameInBounds)
     }
 
+    @Test
+    fun shortHistoryZoomInClampsAgainstUnpaddedRealRows() {
+        val shortTracker = ActogramGestureTracker(
+            initialScrollPx = 0f,
+            initialRowHeightDp = 12f,
+            density = Density,
+            axisHeightPx = AxisHeightPx,
+            viewportHeightPx = ViewportHeightPx,
+            minimumHeightPx = MinimumHeightPx,
+            realRowCount = 12,
+            bottomPaddingPx = 80f,
+        )
+        val frames = mutableListOf<ActogramGestureFrame>()
+        frames += shortTracker.onTransformFrame(2, focalY = 300f, zoomDelta = 1f, panY = 0f).frame
+        repeat(45) {
+            frames += shortTracker.onTransformFrame(2, focalY = 300f, zoomDelta = 1.04f, panY = -6f).frame
+        }
+
+        val expectedMaxAt60 = calculateActogramMaxScrollOffset(
+            realRowCount = 12,
+            rowHeightPx = 60f,
+            viewportHeightPx = ViewportHeightPx,
+            axisHeightPx = AxisHeightPx,
+            minimumHeightPx = MinimumHeightPx,
+            bottomPaddingPx = 80f,
+        )
+        assertEquals(expectedMaxAt60, frames.last().maxScrollOffsetPx, UnitTolerance)
+        frames.forEach(::assertFrameInBounds)
+    }
+
+    @Test
+    fun viewportStateClearsGestureRowHeightOnExternalChangeAndReconcilesOrder() {
+        val state = ActogramViewportState()
+        state.syncExternalRowHeight(22f)
+        state.beginTransform()
+        state.applyTransformFrame(
+            ActogramGestureFrame(
+                rowHeightDp = 34f,
+                rowHeightPx = 34f,
+                scrollOffsetPx = 500f,
+                maxScrollOffsetPx = 1_000f,
+                anchorRow = 10f,
+                focalY = 200f,
+                focalContentRow = 10f,
+                pointerCount = 2,
+                zoomDelta = 1.2f,
+                panY = 0f,
+                transforming = true,
+                updatesRowHeight = true,
+                reanchored = false,
+            ),
+        )
+        assertEquals(34f, state.displayedRowHeightDp(22f), UnitTolerance)
+
+        state.endTransform(maxScrollOffsetPx = 400f)
+        assertEquals(400f, state.scrollOffsetPx, UnitTolerance)
+
+        // External change (e.g. Reset scale in Options sheet) must override in-flight gesture height.
+        state.syncExternalRowHeight(22f)
+        state.syncExternalRowHeight(20f)
+        assertEquals(20f, state.displayedRowHeightDp(20f), UnitTolerance)
+
+        state.resetInitialScrollTracking()
+        state.reconcileBounds(maxScrollOffsetPx = 400f, order = ActogramOrder.OLDEST_FIRST)
+        assertEquals(400f, state.scrollOffsetPx, UnitTolerance)
+        state.reconcileBounds(maxScrollOffsetPx = 400f, order = ActogramOrder.NEWEST_FIRST)
+        assertEquals(0f, state.scrollOffsetPx, UnitTolerance)
+    }
+
     private fun tracker(
         initialScrollPx: Float,
         initialRowHeightDp: Float,

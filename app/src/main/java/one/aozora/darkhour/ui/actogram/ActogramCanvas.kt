@@ -14,23 +14,21 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.ui.theme.DarkHourTheme
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -45,34 +43,47 @@ fun ActogramCanvas(
     onRowHeightChange: (Float) -> Unit,
     onTransformingChange: (Boolean) -> Unit,
     onGestureFrame: ((ActogramGestureFrame) -> Unit)? = null,
+    bottomClearance: Dp = 0.dp,
+    reservedLeftAxisWidth: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     val chartColors = DarkHourTheme.colors
     val drawPaints = remember { ActogramDrawPaints() }
-    val use24HourTime = useIsoDateTime || android.text.format.DateFormat.is24HourFormat(LocalContext.current)
-    val currentRowHeight by rememberUpdatedState(options.rowHeightDp)
-    val currentRowHeightChange by rememberUpdatedState(onRowHeightChange)
-    val currentTransformingChange by rememberUpdatedState(onTransformingChange)
-    val axisHeight = 30.dp
-    val minimumHeight = 240.dp
-    var gestureRowHeightDp by remember { mutableStateOf<Float?>(null) }
+    val use24HourTime =
+        useIsoDateTime || android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    val viewportState = rememberActogramViewportState(options.order)
+    SideEffect {
+        viewportState.syncExternalRowHeight(options.rowHeightDp)
+    }
+
+    val displayedRowHeightDp = viewportState.displayedRowHeightDp(options.rowHeightDp)
+    val accessibilitySummary = remember(layout.hasRealData, layout.rows.size, layout.hiddenChronologicalTailRows) {
+        actogramContentDescription(layout)
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .semantics {
-                stateDescription = "Row height ${"%.1f".format(options.rowHeightDp)}"
+                contentDescription = accessibilitySummary
+                stateDescription = "Row height ${"%.1f".format(displayedRowHeightDp)}"
             },
     ) {
-        val viewportHeight = with(density) { maxHeight.toPx() }
-        val axisHeightPx = with(density) { axisHeight.toPx() }
-        val displayedRowHeightDp = gestureRowHeightDp ?: options.rowHeightDp
+        val viewportHeightPx = with(density) { maxHeight.toPx() }
+        val axisHeightPx = with(density) { ActogramMetricsDefaults.AxisHeightDp.dp.toPx() }
+        val minimumHeightPx = with(density) { ActogramMetricsDefaults.MinimumContentHeightDp.dp.toPx() }
+        val bottomClearancePx = with(density) { bottomClearance.toPx() }
+        val reservedLeftAxisPx = with(density) { reservedLeftAxisWidth.toPx() }
         val rowHeightPx = with(density) { displayedRowHeightDp.dp.toPx() }
+
+        val visibleRealRowCount =
+            (layout.rows.size - layout.hiddenChronologicalTailRows).coerceAtLeast(0)
+        val legendRowCount = if (layout.hasRealData && layout.rows.isNotEmpty()) 2 else 0
+        val baseRowCount = visibleRealRowCount + legendRowCount
         val rowsNeededForViewport = ceil(
-            ((viewportHeight - axisHeightPx).coerceAtLeast(0f) / rowHeightPx).toDouble(),
+            ((viewportHeightPx - axisHeightPx).coerceAtLeast(0f) / rowHeightPx).toDouble(),
         ).toInt()
-        val legendRowCount = if (layout.hasRealData) 2 else 0
-        val displayRowCount = max(layout.rows.size + legendRowCount, rowsNeededForViewport)
+        val displayRowCount = max(baseRowCount, rowsNeededForViewport)
         val displayedRows = remember(layout, options.order, displayRowCount) {
             layout.rowsForDisplay(
                 order = options.order,
@@ -80,7 +91,8 @@ fun ActogramCanvas(
                 includeLegend = true,
             )
         }
-        val tauMode = abs(layout.rowHours - 24.0) >= 0.0001
+
+        val tauMode = isTauMode(layout.rowHours)
         val displayedLabels = remember(
             displayedRows,
             tauMode,
@@ -119,79 +131,59 @@ fun ActogramCanvas(
                 useIsoDateTime = useIsoDateTime,
             )
         }
-        val contentHeight = max(
-            max(viewportHeight, with(density) { minimumHeight.toPx() }),
-            axisHeightPx + rowHeightPx * displayedRows.size,
-        )
-        val maxScrollOffset = (contentHeight - viewportHeight).coerceAtLeast(0f)
-        val minimumHeightPx = with(density) { minimumHeight.toPx() }
-        var scrollOffsetPx by rememberSaveable { mutableFloatStateOf(0f) }
-        var userScrolledFromInitialPosition by rememberSaveable(options.order) { mutableStateOf(false) }
-        val currentScrollOffset by rememberUpdatedState(scrollOffsetPx)
-        val currentMaxScrollOffset by rememberUpdatedState(maxScrollOffset)
-        val scrollableState = rememberScrollableState { delta ->
-            val oldOffset = scrollOffsetPx
-            if (abs(delta) > 0.001f) {
-                userScrolledFromInitialPosition = true
-            }
-            scrollOffsetPx = (scrollOffsetPx - delta).coerceIn(0f, currentMaxScrollOffset)
-            oldOffset - scrollOffsetPx
-        }
-        var pendingAnchoredScroll by remember { mutableStateOf<Float?>(null) }
-        var isTransforming by remember { mutableStateOf(false) }
 
-        LaunchedEffect(gestureRowHeightDp, options.rowHeightDp, isTransforming) {
-            val gestureHeight = gestureRowHeightDp ?: return@LaunchedEffect
-            if (!isTransforming && abs(gestureHeight - options.rowHeightDp) < 0.001f) {
-                gestureRowHeightDp = null
-            }
+        val maxScrollOffsetPx = calculateActogramMaxScrollOffset(
+            realRowCount = baseRowCount,
+            rowHeightPx = rowHeightPx,
+            viewportHeightPx = viewportHeightPx,
+            axisHeightPx = axisHeightPx,
+            minimumHeightPx = minimumHeightPx,
+            bottomPaddingPx = bottomClearancePx,
+        )
+
+        val currentMaxScrollOffsetPx by rememberUpdatedState(maxScrollOffsetPx)
+        val currentBaseRowCount by rememberUpdatedState(baseRowCount)
+        val currentViewportHeightPx by rememberUpdatedState(viewportHeightPx)
+        val currentRowHeightDp by rememberUpdatedState(displayedRowHeightDp)
+        val currentRowHeightChange by rememberUpdatedState(onRowHeightChange)
+        val currentTransformingChange by rememberUpdatedState(onTransformingChange)
+        val currentGestureFrame by rememberUpdatedState(onGestureFrame)
+        val currentDisplayedRows by rememberUpdatedState(displayedRows)
+        val currentOptions by rememberUpdatedState(options)
+        val currentRowHours by rememberUpdatedState(layout.rowHours)
+        val currentLabelWidthPx by rememberUpdatedState(labelWidthPx)
+        val currentSelectionChange by rememberUpdatedState(onSelectionChange)
+
+        val scrollableState = rememberScrollableState { delta ->
+            viewportState.applyScrollDelta(delta, currentMaxScrollOffsetPx)
         }
 
         LaunchedEffect(
-            displayedRowHeightDp,
-            contentHeight,
-            isTransforming,
+            maxScrollOffsetPx,
+            viewportState.isTransforming,
             options.order,
-            userScrolledFromInitialPosition,
+            viewportState.userScrolledFromInitialPosition,
         ) {
-            // Only snap if we aren't actively zooming/fighting the gesture
-            if (pendingAnchoredScroll != null && !isTransforming) {
-                scrollOffsetPx = pendingAnchoredScroll!!.coerceIn(0f, maxScrollOffset)
-                pendingAnchoredScroll = null
-            } else if (
-                !isTransforming &&
-                options.order == ActogramOrder.OLDEST_FIRST &&
-                !userScrolledFromInitialPosition
-            ) {
-                scrollOffsetPx = maxScrollOffset
-            } else if (!isTransforming && scrollOffsetPx > maxScrollOffset) {
-                scrollOffsetPx = maxScrollOffset
-            }
+            viewportState.reconcileBounds(maxScrollOffsetPx, options.order)
         }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(layout, viewportHeight, axisHeightPx, minimumHeightPx) {
+                .pointerInput(density.density, axisHeightPx, minimumHeightPx, bottomClearancePx) {
                     detectActogramTransformGestures(
-                        currentScroll = { currentScrollOffset },
-                        onScrollTargetChange = { target ->
-                            userScrolledFromInitialPosition = true
-                            scrollOffsetPx = target.coerceAtLeast(0f)
-                        },
+                        viewportState = viewportState,
                         density = density.density,
                         axisHeightPx = axisHeightPx,
-                        viewportHeightPx = viewportHeight,
                         minimumHeightPx = minimumHeightPx,
-                        realRowCount = displayedRows.size,
-                        currentRowHeight = { gestureRowHeightDp ?: currentRowHeight },
-                        onGestureRowHeightChange = { gestureRowHeightDp = it },
+                        bottomPaddingPx = bottomClearancePx,
+                        currentViewportHeightPx = { currentViewportHeightPx },
+                        currentBaseRowCount = { currentBaseRowCount },
+                        currentRowHeightDp = { currentRowHeightDp },
+                        currentMaxScrollOffsetPx = { currentMaxScrollOffsetPx },
                         onRowHeightChange = { currentRowHeightChange(it) },
                         onTransformingChange = { currentTransformingChange(it) },
-                        onTransformingStateChange = {
-                            isTransforming = it
-                        },
-                        onPendingAnchoredScrollChange = { pendingAnchoredScroll = it },
-                        onGestureFrame = onGestureFrame,
+                        onGestureFrame = { currentGestureFrame?.invoke(it) },
                     )
                 }
                 .scrollable(
@@ -202,18 +194,19 @@ fun ActogramCanvas(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(displayedRows, options, selection, labelWidthPx) {
+                    .pointerInput(density.density) {
                         detectTapGestures { position ->
-                            onSelectionChange(
+                            currentSelectionChange(
                                 hitTestActogram(
-                                    rows = displayedRows,
-                                    options = options,
-                                    rowHours = layout.rowHours,
+                                    rows = currentDisplayedRows,
+                                    options = currentOptions,
+                                    rowHours = currentRowHours,
                                     canvasWidth = size.width.toFloat(),
                                     position = position,
                                     density = density.density,
-                                    labelWidthPx = labelWidthPx,
-                                    verticalScrollOffsetPx = currentScrollOffset,
+                                    labelWidthPx = currentLabelWidthPx,
+                                    verticalScrollOffsetPx = viewportState.scrollOffsetPx,
+                                    rowHeightDp = currentRowHeightDp,
                                 ),
                             )
                         }
@@ -221,8 +214,8 @@ fun ActogramCanvas(
             ) {
                 val visibleRows = calculateVisibleRowWindow(
                     rowCount = displayedRows.size,
-                    scrollOffsetPx = scrollOffsetPx,
-                    viewportHeightPx = viewportHeight,
+                    scrollOffsetPx = viewportState.scrollOffsetPx,
+                    viewportHeightPx = viewportHeightPx,
                     axisHeightPx = axisHeightPx,
                     rowHeightPx = rowHeightPx,
                 )
@@ -231,13 +224,14 @@ fun ActogramCanvas(
                     displayedRows = displayedRows,
                     displayedLabels = displayedLabels,
                     visibleRows = visibleRows,
-                    verticalScrollOffset = scrollOffsetPx,
+                    verticalScrollOffset = viewportState.scrollOffsetPx,
                     rowHeightDp = displayedRowHeightDp,
                     options = options,
                     selection = selection,
                     use24HourTime = use24HourTime,
                     useIsoDateTime = useIsoDateTime,
                     labelWidth = labelWidthPx,
+                    reservedLeftAxisPx = reservedLeftAxisPx,
                     colors = chartColors,
                     paints = drawPaints,
                 )
@@ -246,36 +240,29 @@ fun ActogramCanvas(
     }
 }
 
+internal fun actogramContentDescription(layout: ActogramLayout): String {
+    if (!layout.hasRealData) return "Sleep actogram, no sleep records"
+    val visibleDays = (layout.rows.size - layout.hiddenChronologicalTailRows).coerceAtLeast(0)
+    return "Sleep actogram showing $visibleDays ${if (visibleDays == 1) "day" else "days"}"
+}
+
 private suspend fun PointerInputScope.detectActogramTransformGestures(
-    currentScroll: () -> Float,
-    onScrollTargetChange: (Float) -> Unit,
+    viewportState: ActogramViewportState,
     density: Float,
     axisHeightPx: Float,
-    viewportHeightPx: Float,
     minimumHeightPx: Float,
-    realRowCount: Int,
-    currentRowHeight: () -> Float,
-    onGestureRowHeightChange: (Float) -> Unit,
+    bottomPaddingPx: Float,
+    currentViewportHeightPx: () -> Float,
+    currentBaseRowCount: () -> Int,
+    currentRowHeightDp: () -> Float,
+    currentMaxScrollOffsetPx: () -> Float,
     onRowHeightChange: (Float) -> Unit,
     onTransformingChange: (Boolean) -> Unit,
-    onTransformingStateChange: (Boolean) -> Unit,
-    onPendingAnchoredScrollChange: (Float) -> Unit,
-    onGestureFrame: ((ActogramGestureFrame) -> Unit)?,
+    onGestureFrame: (ActogramGestureFrame) -> Unit,
 ) {
     awaitEachGesture {
         var gestureTransforming = false
-        var readyForZoom = false
-        var previousPointerCount = 0
-
-        val tracker = ActogramGestureTracker(
-            initialScrollPx = currentScroll(),
-            initialRowHeightDp = currentRowHeight(),
-            density = density,
-            axisHeightPx = axisHeightPx,
-            viewportHeightPx = viewportHeightPx,
-            minimumHeightPx = minimumHeightPx,
-            realRowCount = realRowCount,
-        )
+        var tracker: ActogramGestureTracker? = null
 
         try {
             do {
@@ -283,62 +270,54 @@ private suspend fun PointerInputScope.detectActogramTransformGestures(
                 val pressed = event.changes.count { it.pressed }
 
                 if (pressed >= 2) {
+                    val activeTracker = tracker ?: ActogramGestureTracker(
+                        initialScrollPx = viewportState.scrollOffsetPx,
+                        initialRowHeightDp = currentRowHeightDp(),
+                        density = density,
+                        axisHeightPx = axisHeightPx,
+                        viewportHeightPx = currentViewportHeightPx(),
+                        minimumHeightPx = minimumHeightPx,
+                        realRowCount = currentBaseRowCount(),
+                        bottomPaddingPx = bottomPaddingPx,
+                    ).also { tracker = it }
+
                     if (!gestureTransforming) {
                         gestureTransforming = true
-                        onTransformingStateChange(true)
+                        viewportState.beginTransform()
                         onTransformingChange(true)
-                        // Sync with true state right as the gesture starts
-                        tracker.sync(currentScroll(), currentRowHeight())
+                        activeTracker.sync(viewportState.scrollOffsetPx, currentRowHeightDp())
                     }
 
                     val zoom = event.calculateZoom()
                     val pan = event.calculatePan()
+                    val update = activeTracker.onTransformFrame(
+                        pointerCount = pressed,
+                        focalY = event.calculateCentroid().y,
+                        zoomDelta = zoom,
+                        panY = pan.y,
+                    )
+                    val frame = update.frame
 
-                    if (!readyForZoom || pressed != previousPointerCount) {
-                        readyForZoom = true
-                        val update = tracker.onTransformFrame(
-                            pointerCount = pressed,
-                            focalY = event.calculateCentroid().y,
-                            zoomDelta = zoom,
-                            panY = pan.y,
-                        )
-                        onGestureFrame?.invoke(update.frame)
-
-                        event.changes.forEach { it.consume() }
-                        previousPointerCount = pressed
-                        continue
+                    if (frame.reanchored || zoom != 1f || pan.y != 0f) {
+                        onGestureFrame(frame)
                     }
-
-                    if (zoom != 1f || pan.y != 0f) {
-                        val update = tracker.onTransformFrame(
-                            pointerCount = pressed,
-                            focalY = event.calculateCentroid().y,
-                            zoomDelta = zoom,
-                            panY = pan.y,
-                        )
-                        val frame = update.frame
-
-                        onGestureFrame?.invoke(frame)
-                        onPendingAnchoredScrollChange(frame.scrollOffsetPx)
-                        onScrollTargetChange(frame.scrollOffsetPx)
-
+                    if (update.updatesScroll && (zoom != 1f || pan.y != 0f)) {
+                        viewportState.applyTransformFrame(frame)
                         if (frame.updatesRowHeight) {
-                            onGestureRowHeightChange(frame.rowHeightDp)
                             onRowHeightChange(frame.rowHeightDp)
                         }
                     }
                     event.changes.forEach { it.consume() }
                 } else if (gestureTransforming) {
-                    readyForZoom = false
-                    tracker.releasePointers()
+                    tracker?.releasePointers()
                     event.changes.forEach { it.consume() }
                 }
-
-                previousPointerCount = pressed
             } while (event.changes.any { it.pressed })
         } finally {
-            if (gestureTransforming) onTransformingChange(false)
-            onTransformingStateChange(false)
+            if (gestureTransforming) {
+                onTransformingChange(false)
+                viewportState.endTransform(currentMaxScrollOffsetPx())
+            }
         }
     }
 }
