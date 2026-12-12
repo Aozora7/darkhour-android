@@ -65,6 +65,19 @@ internal fun MonthlySleepChartSection(
 }
 
 @Composable
+internal fun BedtimeSleepChartSection(
+    breakdown: SleepDurationBreakdown,
+    modifier: Modifier = Modifier,
+) {
+    SleepDurationBarSection(
+        title = "Main sleep by bedtime",
+        breakdown = breakdown,
+        chartTestTag = "bedtime_sleep_chart",
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun SleepDurationBarSection(
     title: String,
     breakdown: SleepDurationBreakdown,
@@ -74,7 +87,7 @@ private fun SleepDurationBarSection(
     val colors = DarkHourTheme.colors
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -87,19 +100,28 @@ private fun SleepDurationBarSection(
                 fontWeight = FontWeight.SemiBold,
             )
             if (breakdown.hasData) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Text(
+                    text = "Avg %.1f h".format(breakdown.overallMeanHours),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (breakdown.hasData && (breakdown.hasStages || breakdown.hasNaps)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (breakdown.hasStages) {
+                    ChartLegendSwatch(label = "Deep", color = colors.sleepDeep)
+                    ChartLegendSwatch(label = "REM", color = colors.sleepRem)
+                    ChartLegendSwatch(label = "Light", color = colors.sleepLight)
                     if (breakdown.hasNaps) {
-                        LegendSwatch(label = "Main", color = colors.chartTeal)
-                        LegendSwatch(label = "Naps", color = colors.circadianForecast)
+                        ChartLegendSwatch(label = "Naps", color = colors.circadianForecast)
                     }
-                    Text(
-                        text = "Avg %.1f h".format(breakdown.overallMeanHours),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                } else if (breakdown.hasNaps) {
+                    ChartLegendSwatch(label = "Main", color = colors.chartTeal)
+                    ChartLegendSwatch(label = "Naps", color = colors.circadianForecast)
                 }
             }
         }
@@ -135,7 +157,10 @@ internal fun SleepDurationBarChart(
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val activeLabelColor = MaterialTheme.colorScheme.onSurface
     val referenceColor = labelColor.copy(alpha = 0.5f)
-    val mainColor = colors.chartTeal
+    val mainFallbackColor = colors.chartTeal
+    val deepColor = colors.sleepDeep
+    val remColor = colors.sleepRem
+    val lightColor = colors.sleepLight
     val napColor = colors.circadianForecast
     val tooltipBackground = colors.chartTooltipBackground
     val tooltipBorder = colors.chartTooltipBorder
@@ -227,41 +252,47 @@ internal fun SleepDurationBarChart(
                 if (bucket.hasData) {
                     val barLeft = centerX - barWidth / 2f
                     val totalTop = y(bucket.totalSleepHours)
-                    val mainTop = y(bucket.mainSleepHours)
-                    val hasNapSegment = bucket.napHours > 0.01
 
-                    if (bucket.mainSleepHours > 0.01) {
-                        val mainHeight = (bottom - mainTop).coerceAtLeast(1f)
-                        if (hasNapSegment) {
-                            drawRect(
-                                color = mainColor.copy(alpha = alpha),
-                                topLeft = Offset(barLeft, mainTop),
-                                size = Size(barWidth, mainHeight),
-                            )
-                        } else {
-                            drawTopRoundedBar(
-                                color = mainColor.copy(alpha = alpha),
-                                left = barLeft,
-                                top = mainTop,
-                                width = barWidth,
-                                height = mainHeight,
-                                cornerRadiusPx = barCornerPx,
-                                cornerRadius = barRadius,
-                            )
+                    // Build bottom-to-top stacked segments:
+                    // Deep -> REM -> Light -> Naps (or Main -> Naps when unstaged)
+                    val segments = if (breakdown.hasStages) {
+                        buildList {
+                            if (bucket.deepHours > 0.01) add(bucket.deepHours to deepColor)
+                            if (bucket.remHours > 0.01) add(bucket.remHours to remColor)
+                            if (bucket.lightHours > 0.01) add(bucket.lightHours to lightColor)
+                            if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
+                        }
+                    } else {
+                        buildList {
+                            if (bucket.mainSleepHours > 0.01) add(bucket.mainSleepHours to mainFallbackColor)
+                            if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
                         }
                     }
 
-                    if (hasNapSegment) {
-                        val napHeight = (mainTop - totalTop).coerceAtLeast(1f)
-                        drawTopRoundedBar(
-                            color = napColor.copy(alpha = alpha),
-                            left = barLeft,
-                            top = totalTop,
-                            width = barWidth,
-                            height = napHeight,
-                            cornerRadiusPx = barCornerPx,
-                            cornerRadius = barRadius,
-                        )
+                    var cumulativeHours = 0.0
+                    segments.forEachIndexed { segIndex, (hours, color) ->
+                        val segBottom = y(cumulativeHours)
+                        cumulativeHours += hours
+                        val segTop = y(cumulativeHours)
+                        val segHeight = (segBottom - segTop).coerceAtLeast(1f)
+                        val tinted = color.copy(alpha = alpha)
+                        if (segIndex == segments.lastIndex) {
+                            drawTopRoundedBar(
+                                color = tinted,
+                                left = barLeft,
+                                top = segTop,
+                                width = barWidth,
+                                height = segHeight,
+                                cornerRadiusPx = barCornerPx,
+                                cornerRadius = barRadius,
+                            )
+                        } else {
+                            drawRect(
+                                color = tinted,
+                                topLeft = Offset(barLeft, segTop),
+                                size = Size(barWidth, segHeight),
+                            )
+                        }
                     }
 
                     if (showBarValueLabels) {
@@ -298,7 +329,9 @@ internal fun SleepDurationBarChart(
                     drawDurationTooltip(
                         bucket = bucket,
                         overallMeanHours = breakdown.overallMeanHours,
+                        showStages = breakdown.hasStages,
                         showNapSplit = breakdown.hasNaps,
+                        countUnit = breakdown.countUnit,
                         anchorX = centerX,
                         left = left,
                         right = right,
@@ -316,7 +349,7 @@ internal fun SleepDurationBarChart(
 }
 
 @Composable
-private fun LegendSwatch(label: String, color: Color) {
+internal fun ChartLegendSwatch(label: String, color: Color) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -352,7 +385,9 @@ internal fun bucketIndexAtX(
 private fun DrawScope.drawDurationTooltip(
     bucket: SleepDurationBucket,
     overallMeanHours: Double,
+    showStages: Boolean,
     showNapSplit: Boolean,
+    countUnit: String,
     anchorX: Float,
     left: Float,
     right: Float,
@@ -366,16 +401,77 @@ private fun DrawScope.drawDurationTooltip(
     val deltaMinutes = ((bucket.totalSleepHours - overallMeanHours) * 60.0).roundToInt()
     val deltaLabel = "${if (deltaMinutes >= 0) "+" else ""}${deltaMinutes}m"
     val title = "${bucket.fullLabel}  %.2f h (%s)".format(bucket.totalSleepHours, deltaLabel)
-    val detail = if (showNapSplit) {
-        "Main %.2f h · Naps %.2f h · %d d".format(
-            bucket.mainSleepHours,
-            bucket.napHours,
-            bucket.dayCount,
-        )
-    } else {
-        "In bed %.2f h · %d d".format(bucket.timeInBedHours, bucket.dayCount)
+    val detail = when {
+        showStages && bucket.shortSleepPercent != null ->
+            "Deep %dm · REM %dm · %d%% <6h · %d %s".format(
+                (bucket.deepHours * 60.0).roundToInt(),
+                (bucket.remHours * 60.0).roundToInt(),
+                bucket.shortSleepPercent,
+                bucket.dayCount,
+                countUnit,
+            )
+        showStages && showNapSplit ->
+            "Deep %dm · REM %dm · Naps %.1fh · %d %s".format(
+                (bucket.deepHours * 60.0).roundToInt(),
+                (bucket.remHours * 60.0).roundToInt(),
+                bucket.napHours,
+                bucket.dayCount,
+                countUnit,
+            )
+        showStages ->
+            "Deep %dm · REM %dm · Light %.1fh · %d %s".format(
+                (bucket.deepHours * 60.0).roundToInt(),
+                (bucket.remHours * 60.0).roundToInt(),
+                bucket.lightHours,
+                bucket.dayCount,
+                countUnit,
+            )
+        bucket.shortSleepPercent != null ->
+            "In bed %.2f h · %d%% <6h · %d %s".format(
+                bucket.timeInBedHours,
+                bucket.shortSleepPercent,
+                bucket.dayCount,
+                countUnit,
+            )
+        showNapSplit ->
+            "Main %.2f h · Naps %.2f h · %d %s".format(
+                bucket.mainSleepHours,
+                bucket.napHours,
+                bucket.dayCount,
+                countUnit,
+            )
+        else ->
+            "In bed %.2f h · %d %s".format(bucket.timeInBedHours, bucket.dayCount, countUnit)
     }
 
+    drawTwoLineTooltip(
+        title = title,
+        detail = detail,
+        anchorX = anchorX,
+        left = left,
+        right = right,
+        top = top,
+        backgroundColor = backgroundColor,
+        borderColor = borderColor,
+        textColor = textColor,
+        titlePaint = titlePaint,
+        detailPaint = detailPaint,
+    )
+}
+
+internal fun DrawScope.drawTwoLineTooltip(
+    title: String,
+    detail: String,
+    anchorX: Float,
+    left: Float,
+    right: Float,
+    top: Float,
+    backgroundColor: Color,
+    borderColor: Color,
+    textColor: Color,
+    titlePaint: Paint,
+    detailPaint: Paint,
+) {
     titlePaint.color = textColor.toArgb()
     titlePaint.textSize = 10.5.dp.toPx()
     titlePaint.textAlign = Paint.Align.LEFT
@@ -420,7 +516,7 @@ private fun DrawScope.drawDurationTooltip(
     )
 }
 
-private fun DrawScope.drawTopRoundedBar(
+internal fun DrawScope.drawTopRoundedBar(
     color: Color,
     left: Float,
     top: Float,
@@ -453,7 +549,7 @@ private fun DrawScope.drawTopRoundedBar(
     }
 }
 
-private fun DrawScope.drawCenteredMessage(
+internal fun DrawScope.drawCenteredMessage(
     text: String,
     color: Color,
     paint: Paint,

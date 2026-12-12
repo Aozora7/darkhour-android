@@ -238,6 +238,10 @@ internal data class SleepDurationBucket(
     val mainSleepHours: Double,
     val napHours: Double,
     val timeInBedHours: Double,
+    val deepHours: Double = 0.0,
+    val remHours: Double = 0.0,
+    val lightHours: Double = mainSleepHours,
+    val shortSleepPercent: Int? = null,
 ) {
     val hasData: Boolean
         get() = dayCount > 0
@@ -247,9 +251,41 @@ internal data class SleepDurationBreakdown(
     val buckets: List<SleepDurationBucket>,
     val overallMeanHours: Double,
     val hasNaps: Boolean,
+    val hasStages: Boolean = false,
+    val countUnit: String = "d",
 ) {
     val hasData: Boolean
         get() = buckets.any(SleepDurationBucket::hasData)
+}
+
+internal data class SleepStageHoursSplit(
+    val deepHours: Double,
+    val remHours: Double,
+    val lightHours: Double,
+    val hasSpecificStages: Boolean,
+)
+
+internal fun SleepRecord.stageHoursSplit(): SleepStageHoursSplit {
+    val asleepMin = minutesAsleep.coerceAtLeast(0).toDouble()
+    val st = stages
+    if (st != null && (st.deep > 0 || st.rem > 0)) {
+        val deepMin = st.deep.coerceAtLeast(0).toDouble().coerceAtMost(asleepMin)
+        val remMin = st.rem.coerceAtLeast(0).toDouble()
+            .coerceAtMost((asleepMin - deepMin).coerceAtLeast(0.0))
+        val lightMin = (asleepMin - deepMin - remMin).coerceAtLeast(0.0)
+        return SleepStageHoursSplit(
+            deepHours = deepMin / 60.0,
+            remHours = remMin / 60.0,
+            lightHours = lightMin / 60.0,
+            hasSpecificStages = true,
+        )
+    }
+    return SleepStageHoursSplit(
+        deepHours = 0.0,
+        remHours = 0.0,
+        lightHours = asleepMin / 60.0,
+        hasSpecificStages = false,
+    )
 }
 
 internal fun SleepRecord.endLocalDate(): LocalDate {
@@ -324,24 +360,35 @@ private fun <K> calculateSleepDurationBreakdown(
             },
             overallMeanHours = 0.0,
             hasNaps = false,
+            hasStages = false,
         )
     }
 
     data class DailyTotals(
-        var mainSleepMinutes: Double = 0.0,
-        var napMinutes: Double = 0.0,
+        var mainSleepHours: Double = 0.0,
+        var deepHours: Double = 0.0,
+        var remHours: Double = 0.0,
+        var lightHours: Double = 0.0,
+        var napHours: Double = 0.0,
         var timeInBedHours: Double = 0.0,
     )
 
     val dailyTotals = HashMap<LocalDate, DailyTotals>()
     var hasNaps = false
+    var hasStages = false
     for (record in records) {
         val totals = dailyTotals.getOrPut(record.endLocalDate()) { DailyTotals() }
         if (record.isMainSleep) {
-            totals.mainSleepMinutes += record.minutesAsleep
+            val split = record.stageHoursSplit()
+            if (split.hasSpecificStages) hasStages = true
+            totals.deepHours += split.deepHours
+            totals.remHours += split.remHours
+            totals.lightHours += split.lightHours
+            totals.mainSleepHours += split.deepHours + split.remHours + split.lightHours
         } else {
-            totals.napMinutes += record.minutesAsleep
-            if (record.minutesAsleep > 0) hasNaps = true
+            val napH = record.minutesAsleep.coerceAtLeast(0) / 60.0
+            totals.napHours += napH
+            if (napH > 0.0) hasNaps = true
         }
         totals.timeInBedHours += record.durationHours
     }
@@ -349,6 +396,9 @@ private fun <K> calculateSleepDurationBreakdown(
     data class BucketAccumulator(
         var dayCount: Int = 0,
         var mainSleepHours: Double = 0.0,
+        var deepHours: Double = 0.0,
+        var remHours: Double = 0.0,
+        var lightHours: Double = 0.0,
         var napHours: Double = 0.0,
         var timeInBedHours: Double = 0.0,
     )
@@ -361,12 +411,13 @@ private fun <K> calculateSleepDurationBreakdown(
         val day = dailyTotals[date]
         acc.dayCount += 1
         if (day != null) {
-            val mainH = day.mainSleepMinutes / 60.0
-            val napH = day.napMinutes / 60.0
-            acc.mainSleepHours += mainH
-            acc.napHours += napH
+            acc.mainSleepHours += day.mainSleepHours
+            acc.deepHours += day.deepHours
+            acc.remHours += day.remHours
+            acc.lightHours += day.lightHours
+            acc.napHours += day.napHours
             acc.timeInBedHours += day.timeInBedHours
-            totalAllSleepHours += mainH + napH
+            totalAllSleepHours += day.mainSleepHours + day.napHours
         }
     }
 
@@ -394,6 +445,9 @@ private fun <K> calculateSleepDurationBreakdown(
                 mainSleepHours = mainAvg,
                 napHours = napAvg,
                 timeInBedHours = acc.timeInBedHours / count,
+                deepHours = acc.deepHours / count,
+                remHours = acc.remHours / count,
+                lightHours = acc.lightHours / count,
             )
         }
     }
@@ -407,6 +461,7 @@ private fun <K> calculateSleepDurationBreakdown(
         buckets = buckets,
         overallMeanHours = overallMeanHours,
         hasNaps = hasNaps,
+        hasStages = hasStages,
     )
 }
 

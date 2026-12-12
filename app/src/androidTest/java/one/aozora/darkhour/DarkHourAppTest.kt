@@ -756,8 +756,11 @@ class DarkHourAppTest {
         composeRule.onAllNodesWithTag("stats_scope_all").assertCountEquals(0)
         composeRule.onNodeWithText("Health Connect · All available", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("periodogram_range_control").assertIsDisplayed()
+        composeRule.onNodeWithTag("sleep_stages_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("weekday_sleep_chart").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("monthly_sleep_chart").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("hourly_sleep_profile_chart").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("bedtime_sleep_chart").performScrollTo().assertIsDisplayed()
     }
 
     @Test

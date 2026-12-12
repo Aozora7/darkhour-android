@@ -20,13 +20,18 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.ui.theme.DarkHourTheme
+import kotlin.math.roundToInt
 
 @Composable
 internal fun HeaderText(
@@ -235,3 +240,108 @@ internal fun signedMinutes(value: Double): String =
 
 internal fun signedDays(value: Double): String =
     "${if (value >= 0) "+" else ""}%.1f days".format(value)
+
+@Composable
+internal fun SleepStagesCard(
+    summary: SleepStagesSummary,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DarkHourTheme.colors
+    Card(
+        modifier = modifier.testTag("sleep_stages_card"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Sleep stages",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp)),
+            ) {
+                if (summary.deepPercent > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(summary.deepPercent.toFloat())
+                            .height(10.dp)
+                            .background(colors.sleepDeep),
+                    )
+                }
+                if (summary.remPercent > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(summary.remPercent.toFloat())
+                            .height(10.dp)
+                            .background(colors.sleepRem),
+                    )
+                }
+                if (summary.lightPercent > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(summary.lightPercent.toFloat())
+                            .height(10.dp)
+                            .background(colors.sleepLight),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                StageSummaryColumn(
+                    label = "Deep",
+                    percent = summary.deepPercent,
+                    minutesPerDay = summary.deepMinutesPerDay,
+                    color = colors.sleepDeep,
+                )
+                StageSummaryColumn(
+                    label = "REM",
+                    percent = summary.remPercent,
+                    minutesPerDay = summary.remMinutesPerDay,
+                    color = colors.sleepRem,
+                )
+                StageSummaryColumn(
+                    label = "Light",
+                    percent = summary.lightPercent,
+                    minutesPerDay = summary.lightMinutesPerDay,
+                    color = colors.sleepLight,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageSummaryColumn(
+    label: String,
+    percent: Int,
+    minutesPerDay: Double,
+    color: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ChartLegendSwatch(label = "$label $percent%", color = color)
+        Text(
+            text = "${formatStageDuration(minutesPerDay)} / day",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun formatStageDuration(minutes: Double): String {
+    val totalMin = minutes.roundToInt().coerceAtLeast(0)
+    return if (totalMin >= 90) {
+        "%.1f h".format(minutes / 60.0)
+    } else {
+        "${totalMin}m"
+    }
+}

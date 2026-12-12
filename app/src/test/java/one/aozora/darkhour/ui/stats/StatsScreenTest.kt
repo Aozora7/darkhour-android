@@ -4,6 +4,7 @@ import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.core.circadian.CircadianConfidence
 import one.aozora.darkhour.core.circadian.CircadianDay
 import one.aozora.darkhour.core.model.SleepRecord
+import one.aozora.darkhour.core.model.SleepStages
 import one.aozora.darkhour.core.periodogram.PeriodogramPoint
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
@@ -473,6 +474,122 @@ class StatsScreenTest {
         assertNull(bucketIndexAtX(buckets, positionX = 5f, plotLeft = 10f, plotRight = 100f))
     }
 
+    @Test
+    fun stageSplitPopulatesDeepRemLightInWeekdayBreakdownAndSummary() {
+        val staged = record(
+            start = "2026-06-06T00:00:00Z", // Saturday
+            end = "2026-06-06T08:00:00Z",
+            durationHours = 8.0,
+            minutesAsleep = 450,
+            stages = SleepStages(deep = 90, light = 270, rem = 90, wake = 30),
+        )
+        val nap = record(
+            start = "2026-06-06T14:00:00Z",
+            end = "2026-06-06T15:00:00Z",
+            durationHours = 1.0,
+            minutesAsleep = 60,
+            isMainSleep = false,
+        )
+
+        val breakdown = calculateWeekdaySleepDuration(listOf(staged, nap))
+        assertTrue(breakdown.hasStages)
+        assertTrue(breakdown.hasNaps)
+        val sat = breakdown.buckets[5]
+        assertEquals(1.5, sat.deepHours, 0.0001)
+        assertEquals(1.5, sat.remHours, 0.0001)
+        assertEquals(4.5, sat.lightHours, 0.0001)
+        assertEquals(1.0, sat.napHours, 0.0001)
+        assertEquals(8.5, sat.totalSleepHours, 0.0001)
+
+        val stagesSummary = calculateSleepStagesSummary(listOf(staged, nap))!!
+        assertEquals(20, stagesSummary.deepPercent)
+        assertEquals(20, stagesSummary.remPercent)
+        assertEquals(60, stagesSummary.lightPercent)
+        assertEquals(90.0, stagesSummary.deepMinutesPerDay, 0.0001)
+        assertEquals(90.0, stagesSummary.remMinutesPerDay, 0.0001)
+    }
+
+    @Test
+    fun hourlySleepProfileSeparatesWeekdaysAndWeekendsAcrossMidnight() {
+        val records = listOf(
+            // Friday 2026-06-05 23:00 -> Saturday 2026-06-06 07:00
+            record(
+                start = "2026-06-05T23:00:00Z",
+                end = "2026-06-06T07:00:00Z",
+                durationHours = 8.0,
+                minutesAsleep = 480,
+            ),
+            // Monday 2026-06-08 00:00 -> 06:00 (after 1-day skip on Sun Jun 7)
+            record(
+                start = "2026-06-08T00:00:00Z",
+                end = "2026-06-08T06:00:00Z",
+                durationHours = 6.0,
+                minutesAsleep = 360,
+            ),
+        )
+
+        val profile = calculateHourlySleepProfile(records)
+        assertTrue(profile.hasData)
+        assertEquals(1, profile.weekdayDays) // Mon Jun 8
+        assertEquals(2, profile.weekendDays) // Sat Jun 6 + Sun Jun 7
+        assertEquals(100.0, profile.points[23].weekdayPercent, 0.001)
+        assertEquals(50.0, profile.points[3].weekendPercent, 0.001) // 1 of 2 weekend days
+        assertEquals(100.0, profile.points[3].weekdayPercent, 0.001) // 1 of 1 weekday
+        assertEquals(0.0, profile.points[12].overallPercent, 0.001)
+        assertEquals(0, hourlyProfileHourAtX(11f, 10f, 250f))
+        assertEquals(23, hourlyProfileHourAtX(249f, 10f, 250f))
+        assertNull(hourlyProfileHourAtX(5f, 10f, 250f))
+    }
+
+    @Test
+    fun bedtimeHourAndSleepPatternComputeShortSleepAndSplitRates() {
+        val records = listOf(
+            // Mon Jun 1: 04:00 -> 09:00 (5h main <6h) + 14:00 -> 15:00 (1h nap -> 6h total, split day)
+            record("2026-06-01T04:00:00Z", "2026-06-01T09:00:00Z", 5.0, 300, isMainSleep = true),
+            record("2026-06-01T14:00:00Z", "2026-06-01T15:00:00Z", 1.0, 60, isMainSleep = false),
+            // Tue Jun 2: 22:00 (Jun 1) -> 06:00 (Jun 2) (8h main, monophasic)
+            record("2026-06-01T22:00:00Z", "2026-06-02T06:00:00Z", 8.0, 480, isMainSleep = true),
+            // Wed Jun 3: 04:30 -> 09:00 (4.5h main <6h, monophasic, <6h day)
+            record("2026-06-03T04:30:00Z", "2026-06-03T09:00:00Z", 4.5, 270, isMainSleep = true),
+        )
+
+        val bedtime = calculateBedtimeHourSleepDuration(records)
+        val bin04 = bedtime.buckets[2] // 04:00-06:00
+        val bin22 = bedtime.buckets[11] // 22:00-24:00
+        assertEquals(2, bin04.dayCount)
+        assertEquals(4.75, bin04.totalSleepHours, 0.0001)
+        assertEquals(100, bin04.shortSleepPercent)
+        assertEquals(1, bin22.dayCount)
+        assertEquals(8.0, bin22.totalSleepHours, 0.0001)
+        assertEquals(0, bin22.shortSleepPercent)
+
+        val pattern = calculateSleepPatternSummary(records)!!
+        assertEquals(3, pattern.trackedDays)
+        assertEquals(33, pattern.splitSleepPercent) // 1 of 3 days
+        assertEquals(67, pattern.monophasicPercent) // 2 of 3 days
+        assertEquals(33, pattern.shortSleepPercent) // Wed Jun 3 only (Mon had 5+1=6h)
+    }
+
+    @Test
+    fun phaseDriftSkipsMultiDayGapsAndComputesMedianDriftPerMidpointBin() {
+        val records = listOf(
+            // Midpoint 04:00 -> next day midpoint 05:00 (+60m drift)
+            record("2026-06-01T00:00:00Z", "2026-06-01T08:00:00Z", 8.0, 480),
+            record("2026-06-02T01:00:00Z", "2026-06-02T09:00:00Z", 8.0, 480),
+            // 5-day gap -> should be ignored (>32h between midpoints)
+            // Midpoint 16:00 -> next day midpoint 17:30 (+90m drift)
+            record("2026-06-07T12:00:00Z", "2026-06-07T20:00:00Z", 8.0, 480),
+            record("2026-06-08T13:30:00Z", "2026-06-08T21:30:00Z", 8.0, 480),
+        )
+
+        val drift = calculatePhaseDriftBreakdown(records)
+        assertEquals(2, drift.totalTransitions)
+        assertEquals(60.0, drift.buckets[1].medianDriftMinutes, 0.001) // 03-06h
+        assertEquals(90.0, drift.buckets[5].medianDriftMinutes, 0.001) // 15-18h
+        assertEquals(75.0, drift.overallMedianDriftMinutes, 0.001)
+        assertEquals(1, phaseDriftIndexAtX(drift.buckets, 25f, 10f, 170f))
+    }
+
     private fun record(
         start: String,
         end: String,
@@ -480,6 +597,7 @@ class StatsScreenTest {
         minutesAsleep: Int,
         isMainSleep: Boolean = true,
         zoneOffset: ZoneOffset? = null,
+        stages: SleepStages? = null,
     ) = SleepRecord(
         logId = start.hashCode().toLong(),
         dateOfSleep = LocalDate.parse(start.substringBefore('T')),
@@ -491,6 +609,7 @@ class StatsScreenTest {
         minutesAsleep = minutesAsleep,
         minutesAwake = (durationHours * 60).toInt() - minutesAsleep,
         isMainSleep = isMainSleep,
+        stages = stages,
         startZoneOffset = zoneOffset,
         endZoneOffset = zoneOffset,
     )

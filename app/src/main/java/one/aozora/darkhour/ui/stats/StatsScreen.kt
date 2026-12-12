@@ -166,6 +166,21 @@ fun StatsScreen(
     val monthlySleepBreakdown = remember(durationChartRecords) {
         calculateMonthlySleepDuration(durationChartRecords)
     }
+    val hourlySleepProfile = remember(durationChartRecords) {
+        calculateHourlySleepProfile(durationChartRecords)
+    }
+    val bedtimeSleepBreakdown = remember(durationChartRecords) {
+        calculateBedtimeHourSleepDuration(durationChartRecords)
+    }
+    val phaseDriftBreakdown = remember(durationChartRecords) {
+        calculatePhaseDriftBreakdown(durationChartRecords)
+    }
+    val sleepStagesSummary = remember(durationChartRecords) {
+        calculateSleepStagesSummary(durationChartRecords)
+    }
+    val sleepPatternSummary = remember(durationChartRecords) {
+        calculateSleepPatternSummary(durationChartRecords)
+    }
     val mainSleepsCount = remember(records) { records.count { it.isMainSleep } }
     val metrics = remember(records, analysis.globalDailyDrift) {
         calculateStatsMetrics(records, analysis.globalDailyDrift)
@@ -274,6 +289,23 @@ fun StatsScreen(
                             breakdown = monthlySleepBreakdown,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        Spacer(Modifier.height(16.dp))
+                        HourlySleepProfileSection(
+                            profile = hourlySleepProfile,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        BedtimeSleepChartSection(
+                            breakdown = bedtimeSleepBreakdown,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (phaseDriftBreakdown.hasEnoughPhaseCoverage) {
+                            Spacer(Modifier.height(16.dp))
+                            PhaseDriftChartSection(
+                                breakdown = phaseDriftBreakdown,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
 
@@ -316,6 +348,15 @@ fun StatsScreen(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (!isAllDataLoading) {
+                        sleepPatternSummary?.let { pattern ->
+                            MetricCard(splitSleepMetric(pattern), Modifier.fillMaxWidth())
+                            MetricCard(shortSleepMetric(pattern), Modifier.fillMaxWidth())
+                        }
+                        sleepStagesSummary?.let { stages ->
+                            SleepStagesCard(stages, Modifier.fillMaxWidth())
+                        }
+                    }
                 }
             }
         } else {
@@ -402,6 +443,18 @@ fun StatsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (!isAllDataLoading) {
+                    sleepPatternSummary?.let { pattern ->
+                        MetricRow(
+                            left = splitSleepMetric(pattern),
+                            right = shortSleepMetric(pattern),
+                        )
+                    }
+                    sleepStagesSummary?.let { stages ->
+                        SleepStagesCard(
+                            summary = stages,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     WeekdaySleepChartSection(
                         breakdown = weekdaySleepBreakdown,
                         modifier = Modifier.fillMaxWidth(),
@@ -410,8 +463,44 @@ fun StatsScreen(
                         breakdown = monthlySleepBreakdown,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    HourlySleepProfileSection(
+                        profile = hourlySleepProfile,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    BedtimeSleepChartSection(
+                        breakdown = bedtimeSleepBreakdown,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (phaseDriftBreakdown.hasEnoughPhaseCoverage) {
+                        PhaseDriftChartSection(
+                            breakdown = phaseDriftBreakdown,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun splitSleepMetric(pattern: SleepPatternSummary): Metric = Metric(
+    label = "Split-sleep days",
+    value = "${pattern.splitSleepPercent}%",
+    detail = "${pattern.monophasicPercent}% single · ${pattern.splitSleepPercent}% 2+",
+)
+
+private fun shortSleepMetric(pattern: SleepPatternSummary): Metric {
+    val detail = if (
+        pattern.weekdayShortSleepPercent != null &&
+        pattern.weekendShortSleepPercent != null
+    ) {
+        "${pattern.weekdayShortSleepPercent}% wkdy · ${pattern.weekendShortSleepPercent}% wknd"
+    } else {
+        "Across ${pattern.trackedDays} days"
+    }
+    return Metric(
+        label = "Short sleep (<6h)",
+        value = "${pattern.shortSleepPercent}%",
+        detail = detail,
+    )
 }

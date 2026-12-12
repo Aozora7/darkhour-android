@@ -110,16 +110,17 @@ private fun PeriodogramRangeControlPreview() {
 private fun WeekdaySleepChartPreview() {
     val breakdown = SleepDurationBreakdown(
         buckets = listOf(
-            SleepDurationBucket("Mon", "Monday", 239, 7.37, 6.17, 1.20, 8.05),
-            SleepDurationBucket("Tue", "Tuesday", 239, 7.44, 5.75, 1.68, 8.15),
-            SleepDurationBucket("Wed", "Wednesday", 239, 7.25, 5.83, 1.42, 7.90),
-            SleepDurationBucket("Thu", "Thursday", 239, 7.15, 5.58, 1.57, 7.82),
-            SleepDurationBucket("Fri", "Friday", 240, 7.59, 6.35, 1.23, 8.20),
-            SleepDurationBucket("Sat", "Saturday", 240, 8.97, 7.98, 0.98, 9.65),
-            SleepDurationBucket("Sun", "Sunday", 239, 8.37, 7.45, 0.92, 9.05),
+            SleepDurationBucket("Mon", "Monday", 239, 7.37, 6.17, 1.20, 8.05, 1.05, 1.18, 3.94),
+            SleepDurationBucket("Tue", "Tuesday", 239, 7.44, 5.75, 1.68, 8.15, 1.07, 1.17, 3.51),
+            SleepDurationBucket("Wed", "Wednesday", 239, 7.25, 5.83, 1.42, 7.90, 1.11, 1.22, 3.50),
+            SleepDurationBucket("Thu", "Thursday", 239, 7.15, 5.58, 1.57, 7.82, 1.11, 1.26, 3.21),
+            SleepDurationBucket("Fri", "Friday", 240, 7.59, 6.35, 1.23, 8.20, 1.14, 1.31, 3.90),
+            SleepDurationBucket("Sat", "Saturday", 240, 8.97, 7.98, 0.98, 9.65, 1.27, 1.46, 5.25),
+            SleepDurationBucket("Sun", "Sunday", 239, 8.37, 7.45, 0.92, 9.05, 1.27, 1.47, 4.71),
         ),
         overallMeanHours = 7.73,
         hasNaps = true,
+        hasStages = true,
     )
 
     DarkHourTheme {
@@ -143,25 +144,115 @@ private fun MonthlySleepChartPreview() {
         "Sep" to 7.74, "Oct" to 7.63, "Nov" to 7.82, "Dec" to 8.03,
     )
     val breakdown = SleepDurationBreakdown(
-        buckets = monthlyHours.map { (short, hours) ->
+        buckets = monthlyHours.map { entry ->
+            val short = entry.first
+            val hours = entry.second
+            val main = hours - 1.1
             SleepDurationBucket(
                 label = short,
                 fullLabel = short,
                 dayCount = 140,
                 totalSleepHours = hours,
-                mainSleepHours = hours - 1.1,
+                mainSleepHours = main,
                 napHours = 1.1,
                 timeInBedHours = hours + 0.65,
+                deepHours = main * 0.17,
+                remHours = main * 0.19,
+                lightHours = main * 0.64,
             )
         },
         overallMeanHours = 7.73,
         hasNaps = true,
+        hasStages = true,
     )
 
     DarkHourTheme {
         Surface {
             MonthlySleepChartSection(
                 breakdown = breakdown,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            )
+        }
+    }
+}
+
+@LightDarkPreviews
+@Composable
+private fun HourlySleepProfilePreview() {
+    val wd = listOf(37, 39, 41, 45, 50, 52, 53, 52, 40, 23, 17, 13, 12, 12, 13, 16, 20, 26, 37, 43, 43, 40, 37, 35)
+    val we = listOf(25, 31, 36, 39, 43, 48, 51, 53, 56, 58, 56, 50, 43, 42, 42, 42, 37, 32, 30, 28, 25, 26, 27, 26)
+    val profile = HourlySleepProfile(
+        points = (0..23).map { h ->
+            HourlySleepPoint(
+                hour = h,
+                weekdayPercent = wd[h].toDouble(),
+                weekendPercent = we[h].toDouble(),
+                overallPercent = (wd[h] * 5.0 + we[h] * 2.0) / 7.0,
+            )
+        },
+        weekdayDays = 1196,
+        weekendDays = 479,
+    )
+
+    DarkHourTheme {
+        Surface {
+            HourlySleepProfileSection(
+                profile = profile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            )
+        }
+    }
+}
+
+@LightDarkPreviews
+@Composable
+private fun PhaseDriftChartPreview() {
+    val medians = listOf(85.5, 47.0, 9.1, 5.0, 89.5, 99.5, 100.8, 102.5)
+    val breakdown = PhaseDriftBreakdown(
+        buckets = medians.mapIndexed { i, med ->
+            PhaseDriftBucket(
+                startHour = i * 3,
+                endHour = i * 3 + 3,
+                transitionCount = 120,
+                medianDriftMinutes = med,
+                meanDriftMinutes = med,
+            )
+        },
+        overallMedianDriftMinutes = 52.0,
+        totalTransitions = 960,
+    )
+
+    DarkHourTheme {
+        Surface {
+            PhaseDriftChartSection(
+                breakdown = breakdown,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            )
+        }
+    }
+}
+
+@LightDarkPreviews
+@Composable
+private fun SleepStagesCardPreview() {
+    DarkHourTheme {
+        Surface {
+            SleepStagesCard(
+                summary = SleepStagesSummary(
+                    deepPercent = 17,
+                    remPercent = 19,
+                    lightPercent = 64,
+                    deepMinutesPerDay = 76.0,
+                    remMinutesPerDay = 82.0,
+                    lightMinutesPerDay = 278.0,
+                    stagedDayCount = 1600,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
