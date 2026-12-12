@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 
@@ -37,7 +38,11 @@ internal fun HeaderText(
     onDataScopeChange: (StatsDataScope) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Circadian stats", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Circadian stats",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
         Text(
             scopeSummary,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

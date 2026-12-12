@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import one.aozora.darkhour.ui.LocalAppSettings
 import one.aozora.darkhour.ui.LocalScheduleState
 
 @Composable
@@ -43,7 +44,8 @@ fun ScheduleScreen(
     ) = LocalScheduleState.current
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
-    val use24HourTime = android.text.format.DateFormat.is24HourFormat(context)
+    val useIsoDateTime = LocalAppSettings.current.settings.useIsoDateTime
+    val use24HourTime = useIsoDateTime || android.text.format.DateFormat.is24HourFormat(context)
     var editingEntry by remember { mutableStateOf<ScheduleEntry?>(null) }
     var addingEntry by remember { mutableStateOf(false) }
 
@@ -64,10 +66,14 @@ fun ScheduleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 20.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Schedule", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Schedule",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
             Text(
                 "Weekly blocks and dated events appear on the actogram.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -84,6 +90,7 @@ fun ScheduleScreen(
                             entry = entry,
                             locale = locale,
                             use24HourTime = use24HourTime,
+                            useIsoDateTime = useIsoDateTime,
                             onToggle = { enabled ->
                                 onEntriesChange(entries.map { if (it.id == entry.id) it.copy(enabled = enabled) else it })
                             },
@@ -112,6 +119,7 @@ fun ScheduleScreen(
     }
     ScheduleEntrySheet(
         entry = entryForSheet,
+        useIsoDateTime = useIsoDateTime,
         onDismiss = {
             addingEntry = false
             editingEntry = null

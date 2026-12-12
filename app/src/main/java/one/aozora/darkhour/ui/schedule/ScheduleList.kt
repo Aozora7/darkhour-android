@@ -50,6 +50,7 @@ internal fun ScheduleRow(
     entry: ScheduleEntry,
     locale: Locale,
     use24HourTime: Boolean,
+    useIsoDateTime: Boolean = false,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
 ) {
@@ -84,7 +85,7 @@ internal fun ScheduleRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    entry.recurrenceLabel(locale),
+                    entry.recurrenceLabel(locale, useIsoDateTime),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )

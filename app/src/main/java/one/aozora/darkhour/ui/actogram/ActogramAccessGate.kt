@@ -157,9 +157,7 @@ internal fun HistoryAccessCallout(
             }
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier
-                    .size(32.dp)
-                    .testTag("dismiss_history_callout"),
+                modifier = Modifier.testTag("dismiss_history_callout"),
             ) {
                 Icon(
                     Icons.Outlined.Close,

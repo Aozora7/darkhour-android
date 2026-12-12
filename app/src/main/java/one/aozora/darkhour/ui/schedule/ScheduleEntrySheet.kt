@@ -2,7 +2,6 @@ package one.aozora.darkhour.ui.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +51,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
@@ -68,13 +72,13 @@ private enum class ActiveTimeField {
 @Composable
 internal fun ScheduleEntrySheet(
     entry: ScheduleEntry?,
+    useIsoDateTime: Boolean = false,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
     onSave: (ScheduleEntry) -> Unit,
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
-    val dateFormatter = remember(locale) { scheduleDateFormatter(locale) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var label by remember(entry) { mutableStateOf(entry?.label ?: "") }
     var startTime by remember(entry) { mutableStateOf(entry?.startTime ?: LocalTime.of(9, 0)) }
@@ -86,7 +90,7 @@ internal fun ScheduleEntrySheet(
     var activeTimeField by remember(entry) { mutableStateOf<ActiveTimeField?>(null) }
     var showDatePicker by remember(entry) { mutableStateOf(false) }
     val canSave = days.isNotEmpty() || date != null
-    val use24HourTime = android.text.format.DateFormat.is24HourFormat(context)
+    val use24HourTime = useIsoDateTime || android.text.format.DateFormat.is24HourFormat(context)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -161,7 +165,12 @@ internal fun ScheduleEntrySheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(
                     onClick = { showDatePicker = true },
-                    label = { Text(date?.format(dateFormatter) ?: "Specific date") },
+                    label = {
+                        Text(
+                            date?.let { formatScheduleDate(it, locale, useIsoDateTime) }
+                                ?: "Specific date",
+                        )
+                    },
                 )
                 if (date != null) {
                     TextButton(onClick = { date = null }) {
@@ -178,7 +187,10 @@ internal fun ScheduleEntrySheet(
             }
 
             Text("Color", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 ScheduleColors.forEach { swatch ->
                     ColorSwatch(
                         color = swatch,
@@ -378,15 +390,27 @@ private fun ColorSwatch(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val label = scheduleColorName(color)
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .background(Color(color), CircleShape)
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
-                shape = CircleShape,
-            )
-            .clickable(onClick = onClick),
-    )
+            .size(48.dp)
+            .semantics { contentDescription = label }
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .background(Color(color), CircleShape)
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape,
+                ),
+        )
+    }
 }

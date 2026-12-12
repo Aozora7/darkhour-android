@@ -136,9 +136,7 @@ internal fun ActogramDetailsPanel(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .testTag("dismiss_actogram_details")
-                        .size(32.dp),
+                    modifier = Modifier.testTag("dismiss_actogram_details"),
                 ) {
                     Icon(
                         Icons.Outlined.Close,

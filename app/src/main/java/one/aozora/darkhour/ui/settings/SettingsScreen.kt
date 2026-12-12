@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.ui.LocalAppSettings
@@ -46,13 +47,13 @@ fun SettingsScreen(
             .fillMaxSize()
             .testTag("settings_screen")
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 18.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
             "Settings",
             style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            fontWeight = FontWeight.SemiBold,
         )
 
         AnalysisSettingsSection(

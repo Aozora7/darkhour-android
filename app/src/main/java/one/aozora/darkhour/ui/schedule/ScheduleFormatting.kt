@@ -1,16 +1,30 @@
 package one.aozora.darkhour.ui.schedule
 
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-internal fun ScheduleEntry.recurrenceLabel(locale: Locale): String {
-    date?.let { return it.format(scheduleDateFormatter(locale)) }
+internal fun ScheduleEntry.recurrenceLabel(
+    locale: Locale,
+    useIsoDateTime: Boolean = false,
+): String {
+    date?.let { return formatScheduleDate(it, locale, useIsoDateTime) }
     val ordered = DayOfWeek.entries.filter { it in daysOfWeek }
     if (ordered.size == 7) return "Every day"
     return ordered.joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }
+}
+
+internal fun formatScheduleDate(
+    date: LocalDate,
+    locale: Locale,
+    useIsoDateTime: Boolean = false,
+): String = if (useIsoDateTime) {
+    date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+} else {
+    date.format(scheduleDateFormatter(locale))
 }
 
 internal fun formatScheduleTime(time: LocalTime, use24HourTime: Boolean): String =
@@ -39,3 +53,13 @@ internal val ScheduleColors = listOf(
     0xFFFF6FAE,
     0xFFB794FF,
 )
+
+internal fun scheduleColorName(color: Long): String = when (color) {
+    DEFAULT_SCHEDULE_COLOR -> "Green"
+    0xFF20E0B8L -> "Teal"
+    0xFF3FA9F5L -> "Blue"
+    0xFFFFC533L -> "Amber"
+    0xFFFF6FAEL -> "Pink"
+    0xFFB794FFL -> "Purple"
+    else -> "Schedule color"
+}

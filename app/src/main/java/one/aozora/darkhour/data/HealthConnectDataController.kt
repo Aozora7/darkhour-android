@@ -29,6 +29,7 @@ class HealthConnectDataController(
     context: Context,
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.systemUTC(),
+    private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
     initialDataRange: HealthDataRange = HealthDataRange.DEFAULT_PERIOD,
     initialImportDuration: Duration = DEFAULT_HISTORY_DURATION,
     allowLegacyFileImport: Boolean = false,
@@ -37,7 +38,6 @@ class HealthConnectDataController(
     private val healthConnectAppNames by lazy {
         healthConnectAppDisplayNames(applicationContext)
     }
-    private val zoneId = ZoneId.systemDefault()
     private val allowLegacyDirectFileImport = allowLegacyFileImport
     private val initialFileCapabilities = sleepFileCapabilities(
         sdkInt = Build.VERSION.SDK_INT,
@@ -173,7 +173,7 @@ class HealthConnectDataController(
                         client = HealthConnectClient.getOrCreate(applicationContext),
                         contentResolver = applicationContext.contentResolver,
                         uris = uris,
-                        fallbackZoneId = ZoneId.systemDefault(),
+                        fallbackZoneId = zoneIdProvider(),
                         callingPackageName = applicationContext.packageName,
                         verifyExistingHealthConnectRecords = !currentFileCapabilities()
                             .usesLegacyDirectImport,
@@ -446,6 +446,7 @@ class HealthConnectDataController(
         mutableState.update { it.withRefreshStarted(historyPermissionState) }
         try {
             val now = clock.instant()
+            val zoneId = zoneIdProvider()
             val imported = withContext(Dispatchers.IO) {
                 client.readSleepRecords(
                     range = range,
@@ -503,6 +504,7 @@ class HealthConnectDataController(
         mutableState.update { it.withStatsRefreshStarted(historyPermissionState) }
         try {
             val now = clock.instant()
+            val zoneId = zoneIdProvider()
             val imported = withContext(Dispatchers.IO) {
                 client.readSleepRecords(
                     range = HealthDataRange.ENTIRE_HISTORY,

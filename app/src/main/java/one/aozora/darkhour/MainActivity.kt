@@ -19,7 +19,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.health.connect.client.HealthConnectClient
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import one.aozora.darkhour.data.HealthConnectDataController
 import one.aozora.darkhour.data.HealthDataRange
@@ -36,6 +42,7 @@ import one.aozora.darkhour.ui.theme.DarkHourTheme
 class MainActivity : ComponentActivity() {
     private lateinit var healthConnect: HealthConnectDataController
     private lateinit var appSettings: AppSettingsStore
+    private var skipNextResumeRefresh: Boolean = false
     private var pendingSleepWriteAction: SleepWriteAction? = null
     private var pendingSleepExportRange: SleepExportRange? = null
     private var pendingSleepExportPackages: Set<String>? = null
@@ -141,9 +148,9 @@ class MainActivity : ComponentActivity() {
         appSettings = AppSettingsStore(this)
         val startupSettings = appSettings.read()
         val startupDisplayOptions = appSettings.readDisplayOptions()
-        healthConnect = HealthConnectDataController(
-            context = this,
-            scope = lifecycleScope,
+        val hostViewModel = ViewModelProvider(this)[HealthConnectHostViewModel::class.java]
+        healthConnect = hostViewModel.getOrCreateController(
+            context = applicationContext,
             initialDataRange = appSettings.readHealthDataRange(),
             initialImportDuration = initialVisibleImportDuration(
                 viewportHeightDp = resources.displayMetrics.heightPixels / resources.displayMetrics.density,
@@ -151,6 +158,8 @@ class MainActivity : ComponentActivity() {
             ),
             allowLegacyFileImport = BuildConfig.DEBUG,
         )
+        skipNextResumeRefresh =
+            savedInstanceState != null && healthConnect.state.value.records.isNotEmpty()
         val startupSystemDark =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
@@ -276,7 +285,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::healthConnect.isInitialized && !BuildConfig.USE_DEMO_DATA) {
-            healthConnect.refresh()
+            if (skipNextResumeRefresh) {
+                skipNextResumeRefresh = false
+            } else {
+                healthConnect.refresh()
+            }
             resumePermissionRequestAfterSetup?.let { request ->
                 resumePermissionRequestAfterSetup = null
                 launchHealthPermissionRequest(request.copy(resumedAfterSetup = true))
@@ -486,6 +499,28 @@ private enum class HealthPermissionRequestKind {
     FILE_IMPORT_READ,
     FILE_IMPORT_HISTORY,
     FILE_WRITE,
+}
+
+internal class HealthConnectHostViewModel : ViewModel() {
+    private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controller: HealthConnectDataController? = null
+
+    fun getOrCreateController(
+        context: android.content.Context,
+        initialDataRange: HealthDataRange,
+        initialImportDuration: java.time.Duration,
+        allowLegacyFileImport: Boolean,
+    ): HealthConnectDataController = controller ?: HealthConnectDataController(
+        context = context,
+        scope = controllerScope,
+        initialDataRange = initialDataRange,
+        initialImportDuration = initialImportDuration,
+        allowLegacyFileImport = allowLegacyFileImport,
+    ).also { controller = it }
+
+    override fun onCleared() {
+        controllerScope.cancel()
+    }
 }
 
 private const val ADAPTIVE_KALMAN_LOG_TAG = "DarkHourAdaptiveKalman"
