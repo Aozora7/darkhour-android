@@ -77,6 +77,27 @@ internal fun AppearanceSettingsSection(
 ) {
     SettingsSection("Appearance") {
         SettingsControlGroup {
+            Text("Theme", style = MaterialTheme.typography.bodyLarge)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = settings.themeMode == mode,
+                        onClick = { onSettingsChange(settings.copy(themeMode = mode)) },
+                        shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                        modifier = Modifier.testTag("theme_mode_${mode.name.lowercase()}"),
+                    ) {
+                        Text(
+                            when (mode) {
+                                ThemeMode.SYSTEM -> "System"
+                                ThemeMode.LIGHT -> "Light"
+                                ThemeMode.DARK -> "Dark"
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        SettingsControlGroup {
             SettingsSwitch(
                 label = "ISO date and time",
                 checked = settings.useIsoDateTime,

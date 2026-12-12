@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,12 +46,8 @@ import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.data.SleepRecordingMethod
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
-import one.aozora.darkhour.ui.theme.CircadianForecast
-import one.aozora.darkhour.ui.theme.CircadianObserved
-import one.aozora.darkhour.ui.theme.SleepDeep
-import one.aozora.darkhour.ui.theme.SleepLight
-import one.aozora.darkhour.ui.theme.SleepRem
-import one.aozora.darkhour.ui.theme.SleepWake
+import one.aozora.darkhour.ui.theme.DarkHourColors
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
@@ -66,12 +63,13 @@ internal fun ActogramDetailsPanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = DarkHourTheme.colors
     val use24HourTime =
         useIsoDateTime || android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val accent = when (selection) {
-        is ActogramSelection.Sleep -> ActogramLightColor
+        is ActogramSelection.Sleep -> colors.sleepDetailAccent
         is ActogramSelection.Circadian ->
-            if (selection.isForecast) ActogramForecastColor else ActogramNightColor
+            if (selection.isForecast) colors.circadianForecast else colors.circadianObserved
         is ActogramSelection.Schedule -> Color(selection.entry.color)
     }
     Surface(
@@ -155,9 +153,9 @@ internal fun ActogramDetailsPanel(
 
             when (selection) {
                 is ActogramSelection.Sleep ->
-                    SleepDetails(selection, sleepMetadata, use24HourTime, useIsoDateTime)
+                    SleepDetails(selection, sleepMetadata, use24HourTime, useIsoDateTime, colors)
                 is ActogramSelection.Circadian ->
-                    CircadianDetails(selection, use24HourTime, useIsoDateTime)
+                    CircadianDetails(selection, use24HourTime, useIsoDateTime, colors)
                 is ActogramSelection.Schedule ->
                     ScheduleDetails(selection, use24HourTime, useIsoDateTime, onEditScheduleEntry)
             }
@@ -171,6 +169,7 @@ private fun SleepDetails(
     metadata: SleepRecordDisplayMetadata?,
     use24HourTime: Boolean,
     useIsoDateTime: Boolean,
+    colors: DarkHourColors,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -202,7 +201,7 @@ private fun SleepDetails(
                 "${formatActogramClock(selection.startTime, selection.startZoneOffset, use24HourTime)} - " +
                     formatActogramClock(selection.endTime, selection.endZoneOffset, use24HourTime),
                 style = MaterialTheme.typography.bodyLarge,
-                color = ActogramLightColor,
+                color = colors.sleepDetailAccent,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
@@ -244,10 +243,10 @@ private fun SleepDetails(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StageTile("Deep", stages.deep, ActogramDeepColor, Modifier.weight(1f))
-                StageTile("Light", stages.light, ActogramLightColor, Modifier.weight(1f))
-                StageTile("REM", stages.rem, ActogramRemColor, Modifier.weight(1f))
-                StageTile("Wake", stages.wake, ActogramWakeColor, Modifier.weight(1f))
+                StageTile("Deep", stages.deep, colors.sleepDeep, colors.isDark, Modifier.weight(1f))
+                StageTile("Light", stages.light, colors.sleepLight, colors.isDark, Modifier.weight(1f))
+                StageTile("REM", stages.rem, colors.sleepRem, colors.isDark, Modifier.weight(1f))
+                StageTile("Wake", stages.wake, colors.sleepWake, colors.isDark, Modifier.weight(1f))
             }
         }
     }
@@ -302,12 +301,18 @@ private fun StageTile(
     label: String,
     minutes: Int,
     color: Color,
+    isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val labelColor = if (isDark) {
+        color
+    } else {
+        lerp(color, MaterialTheme.colorScheme.onSurface, 0.25f)
+    }
     Column(
         modifier = modifier
-            .background(color.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-            .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = if (isDark) 0.1f else 0.14f), RoundedCornerShape(12.dp))
+            .border(1.dp, color.copy(alpha = if (isDark) 0.25f else 0.35f), RoundedCornerShape(12.dp))
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -315,7 +320,7 @@ private fun StageTile(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = color,
+            color = labelColor,
             fontWeight = FontWeight.Bold,
         )
         Text(
@@ -340,6 +345,7 @@ private fun CircadianDetails(
     selection: ActogramSelection.Circadian,
     use24HourTime: Boolean,
     useIsoDateTime: Boolean,
+    colors: DarkHourColors,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -364,7 +370,7 @@ private fun CircadianDetails(
                 "${formatActogramClock(selection.startTime, selection.zoneOffset, use24HourTime)} - " +
                     formatActogramClock(selection.endTime, selection.zoneOffset, use24HourTime),
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (selection.isForecast) ActogramForecastColor else ActogramNightColor,
+                color = if (selection.isForecast) colors.circadianForecast else colors.circadianObserved,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
@@ -393,8 +399,8 @@ private fun ScheduleDetails(
                 Text(
                     "${formatActogramClock(selection.occurrenceStart, selection.zoneOffset, use24HourTime)} - " +
                         formatActogramClock(selection.occurrenceEnd, selection.zoneOffset, use24HourTime),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color(selection.entry.color),
+                        style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -450,10 +456,3 @@ private fun SleepRecordingMethod.displayLabel(): String? = when (this) {
     SleepRecordingMethod.MANUAL -> "Manual"
     SleepRecordingMethod.UNKNOWN -> null
 }
-
-private val ActogramDeepColor = SleepDeep
-private val ActogramLightColor = SleepLight
-private val ActogramRemColor = SleepRem
-private val ActogramWakeColor = SleepWake
-private val ActogramNightColor = CircadianObserved
-private val ActogramForecastColor = CircadianForecast

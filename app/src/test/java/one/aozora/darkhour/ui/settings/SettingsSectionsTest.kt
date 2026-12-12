@@ -3,10 +3,21 @@ package one.aozora.darkhour.ui.settings
 import android.os.Build
 import one.aozora.darkhour.data.HealthConnectFileOperation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsSectionsTest {
+    @Test
+    fun themeModeResolvesDarkThemeCorrectly() {
+        assertTrue(ThemeMode.SYSTEM.isDarkTheme(systemInDarkTheme = true))
+        assertFalse(ThemeMode.SYSTEM.isDarkTheme(systemInDarkTheme = false))
+        assertFalse(ThemeMode.LIGHT.isDarkTheme(systemInDarkTheme = true))
+        assertFalse(ThemeMode.LIGHT.isDarkTheme(systemInDarkTheme = false))
+        assertTrue(ThemeMode.DARK.isDarkTheme(systemInDarkTheme = true))
+        assertTrue(ThemeMode.DARK.isDarkTheme(systemInDarkTheme = false))
+    }
     @Test
     fun healthDataRangeOptionsUseCompactControlLabels() {
         assertEquals(

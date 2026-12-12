@@ -1,13 +1,20 @@
 package one.aozora.darkhour.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +38,7 @@ import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -144,53 +152,65 @@ fun DarkHourApp(
         if (scheduleIndex >= 0) selectDestination(scheduleIndex)
     }
 
-    DarkHourStateProvider(
-        sleepAnalysis = appState.sleepAnalysis,
-        appSettings = appState.appSettings,
-        actogramDisplay = appState.actogramDisplay,
-        developerCircadian = appState.developerCircadian,
-        schedule = appState.schedule.copy(onEditEntry = ::editScheduleEntry),
-        healthConnect = appState.healthConnect,
-    ) {
-        androidx.compose.material3.Surface(
-            modifier = modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val wide = maxWidth >= 600.dp
+    val darkTheme = appState.appSettings.settings.themeMode.isDarkTheme(isSystemInDarkTheme())
 
-                if (wide) {
-                    Row(Modifier.fillMaxSize()) {
-                        AppNavigationRail(
-                            selectedIndex = pagerState.currentPage,
-                            onSelected = ::selectDestination,
-                        )
-                        AppPager(
-                            pagerState = pagerState,
-                            userScrollEnabled = !pagerScrollBlocked,
-                            onTransformingChange = { pagerScrollBlocked = it },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                } else {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        bottomBar = {
-                            AppNavigationBar(
+    DarkHourTheme(darkTheme = darkTheme) {
+        DarkHourStateProvider(
+            sleepAnalysis = appState.sleepAnalysis,
+            appSettings = appState.appSettings,
+            actogramDisplay = appState.actogramDisplay,
+            developerCircadian = appState.developerCircadian,
+            schedule = appState.schedule.copy(onEditEntry = ::editScheduleEntry),
+            healthConnect = appState.healthConnect,
+        ) {
+            Surface(
+                modifier = modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val wide = maxWidth >= 600.dp
+
+                    if (wide) {
+                        Row(Modifier.fillMaxSize()) {
+                            AppNavigationRail(
                                 selectedIndex = pagerState.currentPage,
-                                pagerState = pagerState,
                                 onSelected = ::selectDestination,
                             )
-                        },
-                    ) { padding ->
-                        AppPager(
-                            pagerState = pagerState,
-                            userScrollEnabled = !pagerScrollBlocked,
-                            onTransformingChange = { pagerScrollBlocked = it },
-                            modifier = Modifier.padding(padding),
-                        )
+                            AppPager(
+                                pagerState = pagerState,
+                                userScrollEnabled = !pagerScrollBlocked,
+                                onTransformingChange = { pagerScrollBlocked = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Top +
+                                                WindowInsetsSides.Bottom +
+                                                WindowInsetsSides.End,
+                                        ),
+                                    ),
+                            )
+                        }
+                    } else {
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            bottomBar = {
+                                AppNavigationBar(
+                                    selectedIndex = pagerState.currentPage,
+                                    pagerState = pagerState,
+                                    onSelected = ::selectDestination,
+                                )
+                            },
+                        ) { padding ->
+                            AppPager(
+                                pagerState = pagerState,
+                                userScrollEnabled = !pagerScrollBlocked,
+                                onTransformingChange = { pagerScrollBlocked = it },
+                                modifier = Modifier.padding(padding),
+                            )
+                        }
                     }
                 }
             }

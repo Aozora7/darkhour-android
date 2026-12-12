@@ -24,9 +24,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import one.aozora.darkhour.ui.theme.ChartSelection
-import one.aozora.darkhour.ui.theme.ChartTeal
-import one.aozora.darkhour.ui.theme.CircadianForecast
+import one.aozora.darkhour.ui.theme.DarkHourDarkColors
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -41,13 +40,16 @@ internal fun TauYearChart(
 ) {
     val nonEmptySeries = series.filter { it.points.isNotEmpty() }.sortedByDescending { it.year }
     var selectedDayOfYear by remember(series) { mutableStateOf<Int?>(null) }
+    val colors = DarkHourTheme.colors
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val referenceColor = labelColor.copy(alpha = 0.35f)
+    val referenceColor = labelColor.copy(alpha = 0.45f)
     val seasonBandColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val tooltipBackgroundColor = Color(0xFF202124)
-    val tooltipTextColor = Color(0xFFF1F3F4)
+    val tooltipBackgroundColor = colors.chartTooltipBackground
+    val tooltipBorderColor = colors.chartTooltipBorder
+    val tooltipTextColor = colors.chartTooltipText
+    val yearStops = colors.tauYearStops
 
     Surface(
         modifier = modifier,
@@ -130,8 +132,8 @@ internal fun TauYearChart(
                 drawLabelAtEnd("24 h", right, refY, referenceColor)
             }
 
-            nonEmptySeries.forEach {  yearly ->
-                val color = yearGradientColor(yearly.year, minYear, maxYear)
+            nonEmptySeries.forEach { yearly ->
+                val color = yearGradientColor(yearly.year, minYear, maxYear, yearStops)
                 val path = Path()
                 yearly.points.forEachIndexed { pointIndex, point ->
                     val px = x(point.dayOfYear)
@@ -169,7 +171,9 @@ internal fun TauYearChart(
                         top = top,
                         bottom = bottom,
                         backgroundColor = tooltipBackgroundColor,
+                        borderColor = tooltipBorderColor,
                         textColor = tooltipTextColor,
+                        yearStops = yearStops,
                     )
                 }
             }
@@ -236,7 +240,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip
     top: Float,
     bottom: Float,
     backgroundColor: Color,
+    borderColor: Color,
     textColor: Color,
+    yearStops: List<Color>,
 ) {
     drawLine(
         color = textColor.copy(alpha = 0.35f),
@@ -245,7 +251,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip
         strokeWidth = 1.dp.toPx(),
     )
     values.forEach { value ->
-        val color = yearGradientColor(value.year, minYear, maxYear)
+        val color = yearGradientColor(value.year, minYear, maxYear, yearStops)
         drawCircle(
             color = backgroundColor,
             radius = 4.dp.toPx(),
@@ -293,11 +299,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip
         maximumValue = (bottom - panelHeight).coerceAtLeast(top),
     )
 
+    val tooltipCornerRadius = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
     drawRoundRect(
         color = backgroundColor.copy(alpha = 0.96f),
         topLeft = Offset(panelLeft, panelTop),
         size = Size(panelWidth, panelHeight),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),
+        cornerRadius = tooltipCornerRadius,
+    )
+    drawRoundRect(
+        color = borderColor,
+        topLeft = Offset(panelLeft, panelTop),
+        size = Size(panelWidth, panelHeight),
+        cornerRadius = tooltipCornerRadius,
+        style = Stroke(width = 1.dp.toPx()),
     )
     drawContext.canvas.nativeCanvas.drawText(
         title,
@@ -310,7 +324,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip
         val markerCenterX = panelLeft + horizontalPadding + 4.dp.toPx()
         val markerCenterY = baseline - 3.5.dp.toPx()
         drawCircle(
-            color = yearGradientColor(value.year, minYear, maxYear),
+            color = yearGradientColor(value.year, minYear, maxYear, yearStops),
             radius = 3.5.dp.toPx(),
             center = Offset(markerCenterX, markerCenterY),
         )
@@ -436,14 +450,9 @@ internal fun yearGradientColor(
     year: Int,
     minYear: Int,
     maxYear: Int,
+    stops: List<Color> = DarkHourDarkColors.tauYearStops,
 ): Color {
-    val stops = listOf(
-        ChartTeal,
-        CircadianForecast,
-        ChartSelection,
-        Color(0xFFE57373),
-        Color(0xFFBA68C8),
-    )
+    if (stops.isEmpty()) return Color.Unspecified
     if (maxYear <= minYear) return stops.first()
     val t = ((year - minYear).toFloat() / (maxYear - minYear).toFloat()).coerceIn(0f, 1f)
     val scaled = t * (stops.lastIndex)

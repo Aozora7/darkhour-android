@@ -30,8 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.core.periodogram.PeriodogramPoint
 import one.aozora.darkhour.core.periodogram.PeriodogramResult
-import one.aozora.darkhour.ui.theme.ChartTeal
-import one.aozora.darkhour.ui.theme.CircadianForecast
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 import kotlin.math.abs
 
 @Composable
@@ -41,11 +40,17 @@ fun PeriodogramChart(
 ) {
     val points = result.trimmedPoints.ifEmpty { result.points }
     var selectedPoint by remember(result) { mutableStateOf<PeriodogramPoint?>(null) }
+    val colors = DarkHourTheme.colors
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val thresholdColor = Color(0xFFE57373) // Reddish for significance
-    val peakColor = CircadianForecast
+    val thresholdColor = colors.chartThreshold
+    val peakColor = colors.circadianForecast
+    val seriesColor = colors.chartTeal
+    val peakDotOuterColor = colors.chartPeakDotOuter
+    val tooltipBackgroundColor = colors.chartTooltipBackground
+    val tooltipBorderColor = colors.chartTooltipBorder
+    val tooltipTextColor = colors.chartTooltipText
 
     Surface(
         modifier = modifier.testTag("periodogram_chart"),
@@ -94,6 +99,8 @@ fun PeriodogramChart(
                 drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
             }
 
+            val peakX = x(result.peakPeriod)
+
             // 24h reference line
             if (24.0 in minPeriod..maxPeriod) {
                 val refX = x(24.0)
@@ -104,11 +111,12 @@ fun PeriodogramChart(
                     strokeWidth = 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
                 )
-                drawTopLabel("24h", refX, top, labelColor.copy(alpha = 0.6f))
+                if (abs(peakX - refX) >= 36.dp.toPx()) {
+                    drawTopLabel("24h", refX, top, labelColor.copy(alpha = 0.6f))
+                }
             }
 
             // Peak period vertical line
-            val peakX = x(result.peakPeriod)
             drawLine(
                 color = peakColor.copy(alpha = 0.5f),
                 start = Offset(peakX, top),
@@ -152,7 +160,7 @@ fun PeriodogramChart(
             drawPath(
                 path = fillPath,
                 brush = Brush.verticalGradient(
-                    colors = listOf(ChartTeal.copy(alpha = 0.25f), Color.Transparent),
+                    colors = listOf(seriesColor.copy(alpha = 0.25f), Color.Transparent),
                     startY = top,
                     endY = bottom
                 )
@@ -160,13 +168,13 @@ fun PeriodogramChart(
 
             drawPath(
                 path = path,
-                color = ChartTeal,
+                color = seriesColor,
                 style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
             )
 
             // Peak dot
-            drawCircle(Color.White, radius = 4.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
-            drawCircle(ChartTeal, radius = 2.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
+            drawCircle(peakDotOuterColor, radius = 4.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
+            drawCircle(seriesColor, radius = 2.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
 
             selectedPoint?.let { selected ->
                 drawValueIndicator(
@@ -177,8 +185,10 @@ fun PeriodogramChart(
                     right = right,
                     top = top,
                     bottom = bottom,
-                    labelColor = labelColor,
-                    backgroundColor = backgroundColor,
+                    seriesColor = seriesColor,
+                    tooltipTextColor = tooltipTextColor,
+                    tooltipBackgroundColor = tooltipBackgroundColor,
+                    tooltipBorderColor = tooltipBorderColor,
                 )
             }
             
@@ -274,21 +284,23 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawValueIndicator(
     right: Float,
     top: Float,
     bottom: Float,
-    labelColor: Color,
-    backgroundColor: Color,
+    seriesColor: Color,
+    tooltipTextColor: Color,
+    tooltipBackgroundColor: Color,
+    tooltipBorderColor: Color,
 ) {
     drawLine(
-        color = ChartTeal.copy(alpha = 0.55f),
+        color = seriesColor.copy(alpha = 0.55f),
         start = Offset(pointX, top),
         end = Offset(pointX, bottom),
         strokeWidth = 1.dp.toPx(),
     )
-    drawCircle(backgroundColor, radius = 5.dp.toPx(), center = Offset(pointX, pointY))
-    drawCircle(ChartTeal, radius = 3.dp.toPx(), center = Offset(pointX, pointY))
+    drawCircle(tooltipBackgroundColor, radius = 5.dp.toPx(), center = Offset(pointX, pointY))
+    drawCircle(seriesColor, radius = 3.dp.toPx(), center = Offset(pointX, pointY))
 
     val text = "%.2f h  Power %.3f".format(point.period, point.power)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = labelColor.toArgb()
+        color = tooltipTextColor.toArgb()
         textSize = 10.dp.toPx()
         textAlign = Paint.Align.CENTER
     }
@@ -297,11 +309,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawValueIndicator(
     val boxHeight = 22.dp.toPx()
     val centerX = pointX.coerceIn(left + boxWidth / 2, right - boxWidth / 2)
     val boxTop = top + 4.dp.toPx()
+    val cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx())
     drawRoundRect(
-        color = backgroundColor.copy(alpha = 0.94f),
+        color = tooltipBackgroundColor.copy(alpha = 0.96f),
         topLeft = Offset(centerX - boxWidth / 2, boxTop),
         size = Size(boxWidth, boxHeight),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+        cornerRadius = cornerRadius,
+    )
+    drawRoundRect(
+        color = tooltipBorderColor,
+        topLeft = Offset(centerX - boxWidth / 2, boxTop),
+        size = Size(boxWidth, boxHeight),
+        cornerRadius = cornerRadius,
+        style = Stroke(width = 1.dp.toPx()),
     )
     drawContext.canvas.nativeCanvas.drawText(
         text,

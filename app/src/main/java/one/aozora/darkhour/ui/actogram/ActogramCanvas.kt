@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -46,6 +47,7 @@ fun ActogramCanvas(
     onGestureFrame: ((ActogramGestureFrame) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
+    val chartColors = DarkHourTheme.colors
     val use24HourTime = useIsoDateTime || android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val currentRowHeight by rememberUpdatedState(options.rowHeightDp)
     val currentRowHeightChange by rememberUpdatedState(onRowHeightChange)
@@ -221,16 +223,17 @@ fun ActogramCanvas(
                     rowHeightPx = rowHeightPx,
                 )
                 drawActogram(
-                    layout,
-                    displayedRows,
-                    visibleRows,
-                    scrollOffsetPx,
-                    displayedRowHeightDp,
-                    options,
-                    selection,
-                    use24HourTime,
-                    useIsoDateTime,
-                    labelWidthPx,
+                    layout = layout,
+                    displayedRows = displayedRows,
+                    visibleRows = visibleRows,
+                    verticalScrollOffset = scrollOffsetPx,
+                    rowHeightDp = displayedRowHeightDp,
+                    options = options,
+                    selection = selection,
+                    use24HourTime = use24HourTime,
+                    useIsoDateTime = useIsoDateTime,
+                    labelWidth = labelWidthPx,
+                    colors = chartColors,
                 )
             }
         }

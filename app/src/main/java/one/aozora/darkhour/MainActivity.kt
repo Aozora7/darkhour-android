@@ -1,16 +1,23 @@
 package one.aozora.darkhour
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.health.connect.client.HealthConnectClient
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -132,6 +139,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         appSettings = AppSettingsStore(this)
+        val startupSettings = appSettings.read()
         val startupDisplayOptions = appSettings.readDisplayOptions()
         healthConnect = HealthConnectDataController(
             context = this,
@@ -143,10 +151,19 @@ class MainActivity : ComponentActivity() {
             ),
             allowLegacyFileImport = BuildConfig.DEBUG,
         )
-        enableEdgeToEdge()
+        val startupSystemDark =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        applyEdgeToEdgeForTheme(startupSettings.themeMode.isDarkTheme(startupSystemDark))
         setContent {
             val healthState by healthConnect.state.collectAsState()
-            val initialSettings = remember { appSettings.read() }
+            val initialSettings = remember { startupSettings }
+            var themeMode by remember { mutableStateOf(initialSettings.themeMode) }
+            val darkTheme = themeMode.isDarkTheme(isSystemInDarkTheme())
+            DisposableEffect(darkTheme) {
+                applyEdgeToEdgeForTheme(darkTheme)
+                onDispose {}
+            }
             val initialDisplayOptions = remember { startupDisplayOptions }
             val initialScheduleEntries = remember { appSettings.readScheduleEntries() }
             val records = if (BuildConfig.USE_DEMO_DATA) DemoData.records else healthState.records
@@ -165,13 +182,16 @@ class MainActivity : ComponentActivity() {
             } else {
                 healthState.access
             }
-            DarkHourTheme {
+            DarkHourTheme(darkTheme = darkTheme) {
                 DarkHourApp(
                     records = records,
                     recordMetadata = recordMetadata,
                     analysisRecords = analysisRecords,
                     initialSettings = initialSettings,
-                    onAppSettingsChange = appSettings::write,
+                    onAppSettingsChange = { updated ->
+                        themeMode = updated.themeMode
+                        appSettings.write(updated)
+                    },
                     initialDisplayOptions = initialDisplayOptions,
                     onDisplayOptionsChange = appSettings::writeDisplayOptions,
                     initialScheduleEntries = initialScheduleEntries,
@@ -434,6 +454,18 @@ class MainActivity : ComponentActivity() {
         } else {
             openHealthConnectProviderListing()
         }
+    }
+
+    private fun applyEdgeToEdgeForTheme(darkTheme: Boolean) {
+        val barStyle = if (darkTheme) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle,
+        )
     }
 }
 

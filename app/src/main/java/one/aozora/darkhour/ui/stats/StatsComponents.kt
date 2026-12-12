@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 
 @Composable
 internal fun HeaderText(
@@ -87,6 +88,7 @@ internal fun YearlyTauSection(
     onSelectedYearsChange: (Set<Int>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val yearStops = DarkHourTheme.colors.tauYearStops
     val yearListState = rememberLazyListState()
     val sortedSeries = series.sortedByDescending { it.year }
     val minYear = series.minOfOrNull { it.year } ?: 0
@@ -153,7 +155,7 @@ internal fun YearlyTauSection(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
-                            YearColorMarker(yearGradientColor(yearly.year, minYear, maxYear))
+                            YearColorMarker(yearGradientColor(yearly.year, minYear, maxYear, yearStops))
                             Text(yearly.year.toString())
                         }
                     },

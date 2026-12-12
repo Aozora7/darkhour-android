@@ -18,7 +18,6 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +35,7 @@ import one.aozora.darkhour.ui.LocalAppSettings
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalScheduleState
 import one.aozora.darkhour.ui.LocalDeveloperCircadian
-import one.aozora.darkhour.ui.theme.CircadianForecast
-import one.aozora.darkhour.ui.theme.SurfaceDark
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 
 @Composable
 fun ActogramScreen(
@@ -67,7 +65,8 @@ fun ActogramScreen(
     var showDeveloperTools by remember { mutableStateOf(false) }
     var selection by remember(layout) { mutableStateOf<ActogramSelection?>(null) }
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+    val colors = DarkHourTheme.colors
+    Column(modifier = modifier.fillMaxSize().background(colors.actogramBackground)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             ActogramCanvas(
                 layout = layout,
@@ -114,8 +113,8 @@ fun ActogramScreen(
                         .align(Alignment.BottomEnd)
                         .padding(end = 16.dp, bottom = 84.dp)
                         .testTag("circadian_developer_tools"),
-                    containerColor = CircadianForecast,
-                    contentColor = SurfaceDark,
+                    containerColor = colors.developerFabContainer,
+                    contentColor = colors.developerFabContent,
                 ) {
                     Icon(Icons.Outlined.Build, contentDescription = "Circadian developer tools")
                 }

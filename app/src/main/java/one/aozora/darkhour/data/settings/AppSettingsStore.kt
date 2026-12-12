@@ -32,6 +32,7 @@ class AppSettingsStore(context: Context) {
             putBoolean(INCLUDE_NAPS_KEY, settings.includeNaps)
                 .putInt(FORECAST_DAYS_KEY, settings.forecastDays.coerceIn(0, 30))
                 .putBoolean(USE_ISO_DATE_TIME_KEY, settings.useIsoDateTime)
+                .putString(THEME_MODE_KEY, settings.themeMode.name)
                 .putBoolean(
                     HISTORY_ACCESS_CALLOUT_DISMISSED_KEY,
                     settings.historyAccessCalloutDismissed,
@@ -104,6 +105,7 @@ class AppSettingsStore(context: Context) {
 private const val INCLUDE_NAPS_KEY = "include_naps"
 private const val FORECAST_DAYS_KEY = "forecast_days"
 private const val USE_ISO_DATE_TIME_KEY = "use_iso_date_time"
+private const val THEME_MODE_KEY = "theme_mode"
 private const val HISTORY_ACCESS_CALLOUT_DISMISSED_KEY = "history_access_callout_dismissed"
 private const val STATS_USE_ALL_DATA_KEY = "stats_use_all_data"
 private const val SELECTED_TAU_YEARS_KEY = "stats_selected_tau_years"
@@ -131,6 +133,7 @@ private fun SharedPreferences.readAppSettings(): AppSettings {
         includeNaps = getBoolean(INCLUDE_NAPS_KEY, defaults.includeNaps),
         forecastDays = getInt(FORECAST_DAYS_KEY, defaults.forecastDays).coerceIn(0, 30),
         useIsoDateTime = getBoolean(USE_ISO_DATE_TIME_KEY, defaults.useIsoDateTime),
+        themeMode = getEnum(THEME_MODE_KEY, defaults.themeMode),
         historyAccessCalloutDismissed = getBoolean(
             HISTORY_ACCESS_CALLOUT_DISMISSED_KEY,
             defaults.historyAccessCalloutDismissed,

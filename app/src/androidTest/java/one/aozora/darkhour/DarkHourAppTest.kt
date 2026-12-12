@@ -28,6 +28,7 @@ import one.aozora.darkhour.ui.DarkHourApp
 import one.aozora.darkhour.ui.DemoData
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.ThemeMode
 import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.data.HistoryPermissionState
@@ -36,6 +37,7 @@ import one.aozora.darkhour.data.SleepExportPreparation
 import one.aozora.darkhour.data.SleepExportRange
 import java.time.LocalDate
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -248,6 +250,32 @@ class DarkHourAppTest {
         composeRule.onNodeWithTag("iso_date_time_toggle").performClick()
 
         composeRule.onNodeWithText("Example: 2026-06-04 12:34").assertIsDisplayed()
+    }
+
+    @Test
+    fun themeModeCanBeChangedInSettings() {
+        var savedSettings by mutableStateOf(AppSettings())
+        composeRule.setContent {
+            DarkHourTheme {
+                DarkHourApp(
+                    records = DemoData.records,
+                    initialSettings = savedSettings,
+                    onAppSettingsChange = { savedSettings = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("destination_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_mode_system").assertIsSelected()
+
+        composeRule.onNodeWithTag("theme_mode_light").performClick()
+        composeRule.onNodeWithTag("theme_mode_light").assertIsSelected()
+        composeRule.runOnIdle { assertEquals(ThemeMode.LIGHT, savedSettings.themeMode) }
+
+        composeRule.onNodeWithTag("theme_mode_dark").performClick()
+        composeRule.onNodeWithTag("theme_mode_dark").assertIsSelected()
+        composeRule.runOnIdle { assertEquals(ThemeMode.DARK, savedSettings.themeMode) }
     }
 
     @Test
@@ -513,7 +541,7 @@ class DarkHourAppTest {
         composeRule.onNodeWithTag("destination_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("sleep_file_import_unsupported").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("export_sleep_records").assertIsDisplayed()
+        composeRule.onNodeWithTag("export_sleep_records").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("import_sleep_files").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("delete_imported_records").assertIsDisplayed().assertIsNotEnabled()
 

@@ -1,7 +1,5 @@
 package one.aozora.darkhour.ui.schedule
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +22,8 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -34,7 +34,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,9 +53,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.TextStyle
+
+private enum class ActiveTimeField {
+    START,
+    END,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +83,8 @@ internal fun ScheduleEntrySheet(
     var date by remember(entry) { mutableStateOf(entry?.date) }
     var color by remember(entry) { mutableLongStateOf(entry?.color ?: DEFAULT_SCHEDULE_COLOR) }
     var confirmDelete by remember(entry) { mutableStateOf(false) }
+    var activeTimeField by remember(entry) { mutableStateOf<ActiveTimeField?>(null) }
+    var showDatePicker by remember(entry) { mutableStateOf(false) }
     val canSave = days.isNotEmpty() || date != null
     val use24HourTime = android.text.format.DateFormat.is24HourFormat(context)
 
@@ -94,10 +106,10 @@ internal fun ScheduleEntrySheet(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TimeButton("Start", startTime, use24HourTime, Modifier.weight(1f)) {
-                    showTimePicker(context, startTime) { startTime = it }
+                    activeTimeField = ActiveTimeField.START
                 }
                 TimeButton("End", endTime, use24HourTime, Modifier.weight(1f)) {
-                    showTimePicker(context, endTime) { endTime = it }
+                    activeTimeField = ActiveTimeField.END
                 }
             }
             OutlinedTextField(
@@ -148,19 +160,7 @@ internal fun ScheduleEntrySheet(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(
-                    onClick = {
-                        val initial = date ?: LocalDate.now()
-                        DatePickerDialog(
-                            context,
-                            { _, year, month, dayOfMonth ->
-                                date = LocalDate.of(year, month + 1, dayOfMonth)
-                                days = emptySet()
-                            },
-                            initial.year,
-                            initial.monthValue - 1,
-                            initial.dayOfMonth,
-                        ).show()
-                    },
+                    onClick = { showDatePicker = true },
                     label = { Text(date?.format(dateFormatter) ?: "Specific date") },
                 )
                 if (date != null) {
@@ -230,6 +230,61 @@ internal fun ScheduleEntrySheet(
         }
     }
 
+    activeTimeField?.let { field ->
+        val initialTime = when (field) {
+            ActiveTimeField.START -> startTime
+            ActiveTimeField.END -> endTime
+        }
+        ScheduleTimePickerDialog(
+            title = if (field == ActiveTimeField.START) "Start time" else "End time",
+            initialTime = initialTime,
+            is24Hour = use24HourTime,
+            onDismiss = { activeTimeField = null },
+            onConfirm = { picked ->
+                when (field) {
+                    ActiveTimeField.START -> startTime = picked
+                    ActiveTimeField.END -> endTime = picked
+                }
+                activeTimeField = null
+            },
+        )
+    }
+
+    if (showDatePicker) {
+        val initialDate = date ?: LocalDate.now()
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialDate
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            date = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            days = emptySet()
+                        }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
     if (confirmDelete && onDelete != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -254,6 +309,37 @@ internal fun ScheduleEntrySheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScheduleTimePickerDialog(
+    title: String,
+    initialTime: LocalTime,
+    is24Hour: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalTime) -> Unit,
+) {
+    val state = rememberTimePickerState(
+        initialHour = initialTime.hour,
+        initialMinute = initialTime.minute,
+        is24Hour = is24Hour,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { TimePicker(state = state) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
 @Composable
 private fun RepeatPresetChip(
     label: String,
@@ -274,8 +360,8 @@ private fun TimeButton(
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = modifier
-            .clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -303,18 +389,4 @@ private fun ColorSwatch(
             )
             .clickable(onClick = onClick),
     )
-}
-
-private fun showTimePicker(
-    context: android.content.Context,
-    initial: LocalTime,
-    onPicked: (LocalTime) -> Unit,
-) {
-    TimePickerDialog(
-        context,
-        { _, hour, minute -> onPicked(LocalTime.of(hour, minute)) },
-        initial.hour,
-        initial.minute,
-        android.text.format.DateFormat.is24HourFormat(context),
-    ).show()
 }
