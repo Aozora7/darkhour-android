@@ -8,9 +8,9 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +31,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PeriodogramRangeControl(
     selection: PeriodogramRangeSelection,
@@ -63,18 +62,30 @@ internal fun PeriodogramRangeControl(
     }
 
     if (bounds.lastMonthOffset > 0) {
+        val trackRange = 0f..bounds.lastMonthOffset.toFloat()
+        val steps = (bounds.lastMonthOffset - 1).coerceAtLeast(0)
+        val sliderState = remember(trackRange, steps) {
+            RangeSliderState(
+                startValue = offsets.start,
+                endValue = offsets.endInclusive,
+                steps = steps,
+                trackRange = trackRange,
+            )
+        }
+        sliderState.startValue = offsets.start
+        sliderState.endValue = offsets.endInclusive
+
         Box(modifier = modifier.testTag("periodogram_range_control")) {
             RangeSlider(
-                value = offsets,
+                state = sliderState,
                 onValueChange = { range ->
                     offsets = range.start.roundToInt().toFloat()..range.endInclusive.roundToInt().toFloat()
                 },
                 onValueChangeFinished = {
                     onSelectionChange(periodogramSelectionForOffsets(offsets, bounds))
                 },
-                valueRange = 0f..bounds.lastMonthOffset.toFloat(),
-                startInteractionSource = startInteractionSource,
-                endInteractionSource = endInteractionSource,
+                startThumbInteractionSource = startInteractionSource,
+                endThumbInteractionSource = endInteractionSource,
                 track = { state ->
                     Canvas(
                         Modifier
@@ -82,10 +93,10 @@ internal fun PeriodogramRangeControl(
                             .height(32.dp),
                     ) {
                         val trackY = center.y
-                        val valueSpan = (state.valueRange.endInclusive - state.valueRange.start)
+                        val valueSpan = (state.trackRange.endInclusive - state.trackRange.start)
                             .coerceAtLeast(1f)
                         fun valueX(value: Float): Float =
-                            size.width * (value - state.valueRange.start) / valueSpan
+                            size.width * (value - state.trackRange.start) / valueSpan
 
                         drawLine(
                             color = inactiveTrackColor,
@@ -96,8 +107,8 @@ internal fun PeriodogramRangeControl(
                         )
                         drawLine(
                             color = activeTrackColor,
-                            start = Offset(valueX(state.activeRangeStart), trackY),
-                            end = Offset(valueX(state.activeRangeEnd), trackY),
+                            start = Offset(valueX(state.startValue), trackY),
+                            end = Offset(valueX(state.endValue), trackY),
                             strokeWidth = 4.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
@@ -119,14 +130,14 @@ internal fun PeriodogramRangeControl(
                         }
                         val valueBaseline = trackY - 7.dp.toPx()
                         val valueGap = 10.dp.toPx()
-                        val leftThumbX = valueX(state.activeRangeStart)
-                        val rightThumbX = valueX(state.activeRangeEnd)
+                        val leftThumbX = valueX(state.startValue)
+                        val rightThumbX = valueX(state.endValue)
                         val leftValue = formatPeriodogramMonth(
-                            bounds.newest.minusMonths(state.activeRangeStart.roundToInt().toLong()),
+                            bounds.newest.minusMonths(state.startValue.roundToInt().toLong()),
                             useIsoDateTime,
                         )
                         val rightValue = formatPeriodogramMonth(
-                            bounds.newest.minusMonths(state.activeRangeEnd.roundToInt().toLong()),
+                            bounds.newest.minusMonths(state.endValue.roundToInt().toLong()),
                             useIsoDateTime,
                         )
                         val leftValueWidth = valuePaint.measureText(leftValue)
@@ -220,7 +231,6 @@ internal fun PeriodogramRangeControl(
                         )
                     }
                 },
-                steps = (bounds.lastMonthOffset - 1).coerceAtLeast(0),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("periodogram_month_range"),
