@@ -1,5 +1,7 @@
 package one.aozora.darkhour.ui
 
+import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
+import one.aozora.darkhour.core.circadian.CircadianAnalyzer
 import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.actogram.ActogramTimeScale
@@ -78,6 +80,21 @@ class DarkHourStateCalculationsTest {
             ),
             0.0,
         )
+    }
+
+    @Test
+    fun emptyCircadianAnalysisMatchesCoreEmptyInputContract() {
+        for (algorithm in CircadianAlgorithmRegistry.algorithms) {
+            val expected = CircadianAnalyzer.analyze(emptyList(), algorithmId = algorithm.id)
+            val actual = emptyCircadianAnalysis(algorithm.id)
+            assertEquals(expected.algorithmId, actual.algorithmId)
+            assertEquals(expected.globalTau, actual.globalTau, 0.0)
+            assertEquals(expected.globalDailyDrift, actual.globalDailyDrift, 0.0)
+            assertEquals(expected.tau, actual.tau, 0.0)
+            assertEquals(expected.dailyDrift, actual.dailyDrift, 0.0)
+            assertEquals(expected.rSquared, actual.rSquared, 0.0)
+            assertEquals(expected.days, actual.days)
+        }
     }
 
     private fun sleepRecord(

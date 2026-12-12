@@ -17,11 +17,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import one.aozora.darkhour.core.circadian.CircadianAnalyzer
+import one.aozora.darkhour.core.periodogram.PeriodogramResult
 import one.aozora.darkhour.core.periodogram.buildPeriodogramAnchors
 import one.aozora.darkhour.core.periodogram.computePeriodogram
 import one.aozora.darkhour.data.HealthDataRange
@@ -30,6 +35,7 @@ import one.aozora.darkhour.ui.LocalAppSettings
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalSleepAnalysis
 import one.aozora.darkhour.ui.LocalDeveloperCircadian
+import one.aozora.darkhour.ui.emptyCircadianAnalysis
 import java.time.YearMonth
 
 @Composable
@@ -79,17 +85,26 @@ fun StatsScreen(
         StatsDataScope.SelectedPeriod -> selectedAnalysis.records
         StatsDataScope.AllAvailable -> allDataRecords.orEmpty()
     }
-    val analysis = remember(
+    var analysis by remember {
+        mutableStateOf(emptyCircadianAnalysis(developerCircadian.algorithmId))
+    }
+    LaunchedEffect(
         records,
         developerCircadian.algorithmId,
         statsOverrides,
     ) {
-        CircadianAnalyzer.analyze(
-            records,
-            extraDays = 0,
-            algorithmId = developerCircadian.algorithmId,
-            overrides = statsOverrides,
-        )
+        analysis = if (records.isEmpty()) {
+            emptyCircadianAnalysis(developerCircadian.algorithmId)
+        } else {
+            withContext(Dispatchers.Default) {
+                CircadianAnalyzer.analyze(
+                    records,
+                    extraDays = 0,
+                    algorithmId = developerCircadian.algorithmId,
+                    overrides = statsOverrides,
+                )
+            }
+        }
     }
     val showAllDataStats = dataScope == StatsDataScope.AllAvailable || !showDataScopeToggle
     val currentMonth = remember { YearMonth.now() }
@@ -99,26 +114,37 @@ fun StatsScreen(
     val resolvedPeriodogramRange = remember(settings.periodogramRange, periodogramBounds) {
         resolvePeriodogramMonthRange(settings.periodogramRange, periodogramBounds)
     }
-    val periodogram = remember(
-        showAllDataStats,
-        records,
-        resolvedPeriodogramRange,
-        selectedAnalysis.periodogram,
-        dataScope,
-    ) {
-        if (!showAllDataStats) {
-            selectedAnalysis.periodogram
+    val rangedPeriodogramRecords = remember(showAllDataStats, records, resolvedPeriodogramRange) {
+        if (showAllDataStats) {
+            filterPeriodogramRecords(records, resolvedPeriodogramRange)
         } else {
-            val rangedRecords = filterPeriodogramRecords(records, resolvedPeriodogramRange)
-            if (
-                dataScope == StatsDataScope.SelectedPeriod &&
-                rangedRecords.size == selectedAnalysis.records.size
-            ) {
-                selectedAnalysis.periodogram
-            } else {
-                computePeriodogram(buildPeriodogramAnchors(rangedRecords))
+            emptyList()
+        }
+    }
+    val reuseSelectedPeriodogram = !showAllDataStats || (
+        dataScope == StatsDataScope.SelectedPeriod &&
+            rangedPeriodogramRecords.size == selectedAnalysis.records.size
+        )
+    var computedPeriodogram by remember { mutableStateOf(selectedAnalysis.periodogram) }
+    LaunchedEffect(reuseSelectedPeriodogram, selectedAnalysis.periodogram) {
+        if (reuseSelectedPeriodogram) {
+            computedPeriodogram = selectedAnalysis.periodogram
+        }
+    }
+    LaunchedEffect(reuseSelectedPeriodogram, rangedPeriodogramRecords) {
+        if (reuseSelectedPeriodogram) return@LaunchedEffect
+        computedPeriodogram = if (rangedPeriodogramRecords.isEmpty()) {
+            PeriodogramResult.Empty
+        } else {
+            withContext(Dispatchers.Default) {
+                computePeriodogram(buildPeriodogramAnchors(rangedPeriodogramRecords))
             }
         }
+    }
+    val periodogram = if (reuseSelectedPeriodogram) {
+        selectedAnalysis.periodogram
+    } else {
+        computedPeriodogram
     }
     val yearlyTauSeries = remember(analysis.days, showAllDataStats) {
         if (showAllDataStats) {
