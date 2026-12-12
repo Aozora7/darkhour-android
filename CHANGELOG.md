@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Dark Hour Android are documented in this file.
 
+## 1.4.0
+
+- Pinned the date range slider at the top of Stats so all metrics and charts update live as you adjust it
+- Added stage-colored Sleep by day of week and Sleep by month bar charts (automatically excluding multi-day tracking gaps)
+- Added 24-hour sleep profile (weekdays vs weekends) and Main sleep by bedtime charts
+- Added Sleep stages, Sleep episodes per day, and Short sleep (<6h) summary cards
+- Reorganized the Stats screen into clearer sections
+
 ## 1.3.0
 
 - Added Light mode with a System / Light / Dark theme setting
