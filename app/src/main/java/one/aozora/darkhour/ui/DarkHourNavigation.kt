@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,6 +14,7 @@ import one.aozora.darkhour.ui.actogram.ActogramScreen
 import one.aozora.darkhour.ui.schedule.ScheduleScreen
 import one.aozora.darkhour.ui.settings.SettingsScreen
 import one.aozora.darkhour.ui.stats.StatsScreen
+import one.aozora.darkhour.ui.theme.DarkHourIcons
 
 internal data class DestinationItem(
     val destination: DarkHourDestination,
@@ -24,9 +22,9 @@ internal data class DestinationItem(
 )
 
 internal val DestinationItems = listOf(
-    DestinationItem(DarkHourDestination.ACTOGRAM, Icons.Outlined.Bedtime),
-    DestinationItem(DarkHourDestination.STATS, Icons.Outlined.QueryStats),
-    DestinationItem(DarkHourDestination.SCHEDULE, Icons.AutoMirrored.Outlined.EventNote),
+    DestinationItem(DarkHourDestination.ACTOGRAM, DarkHourIcons.Bedtime),
+    DestinationItem(DarkHourDestination.STATS, DarkHourIcons.QueryStats),
+    DestinationItem(DarkHourDestination.SCHEDULE, DarkHourIcons.EventNote),
     DestinationItem(DarkHourDestination.SETTINGS, Icons.Outlined.Settings),
 )
 

@@ -14,13 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Hotel
-import androidx.compose.material.icons.outlined.Nightlight
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +42,7 @@ import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.data.SleepRecordingMethod
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.theme.DarkHourColors
+import one.aozora.darkhour.ui.theme.DarkHourIcons
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import java.time.DayOfWeek
 import java.time.Duration
@@ -99,9 +95,9 @@ internal fun ActogramDetailsPanel(
                 ) {
                     Icon(
                         imageVector = when (selection) {
-                            is ActogramSelection.Sleep -> Icons.Outlined.Hotel
-                            is ActogramSelection.Circadian -> Icons.Outlined.Nightlight
-                            is ActogramSelection.Schedule -> Icons.AutoMirrored.Outlined.EventNote
+                            is ActogramSelection.Sleep -> DarkHourIcons.Hotel
+                            is ActogramSelection.Circadian -> DarkHourIcons.Nightlight
+                            is ActogramSelection.Schedule -> DarkHourIcons.EventNote
                         },
                         contentDescription = null,
                         tint = accent,
@@ -285,7 +281,7 @@ private fun CompactSleepNote(
         )
         if (canToggle) {
             Icon(
-                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                imageVector = if (expanded) DarkHourIcons.ExpandLess else DarkHourIcons.ExpandMore,
                 contentDescription = if (expanded) "Collapse notes" else "Expand notes",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),

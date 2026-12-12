@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import one.aozora.darkhour.ui.LocalAppSettings
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalScheduleState
 import one.aozora.darkhour.ui.LocalDeveloperCircadian
+import one.aozora.darkhour.ui.theme.DarkHourIcons
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 
 @Composable
@@ -104,7 +104,7 @@ fun ActogramScreen(
                     .padding(16.dp)
                     .testTag("actogram_options"),
             ) {
-                Icon(Icons.Outlined.Tune, contentDescription = "Visualization options")
+                Icon(DarkHourIcons.Tune, contentDescription = "Visualization options")
             }
             if (BuildConfig.DEBUG) {
                 FloatingActionButton(

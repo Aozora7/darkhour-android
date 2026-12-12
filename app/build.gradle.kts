@@ -81,7 +81,7 @@ android {
             buildConfigField("Boolean", "USE_DEMO_DATA", "true")
         }
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
             buildConfigField("Boolean", "USE_DEMO_DATA", "false")
             optimization {
                 enable = true
@@ -100,6 +100,10 @@ android {
     }
 }
 
+kotlin {
+    jvmToolchain(11)
+}
+
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.outputs.forEach { output ->
@@ -114,7 +118,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
