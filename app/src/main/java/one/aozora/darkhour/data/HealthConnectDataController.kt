@@ -4,11 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
-import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +20,6 @@ import kotlinx.coroutines.withContext
 import one.aozora.darkhour.core.model.SleepRecord
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.time.ZoneId
 
 class HealthConnectDataController(
@@ -47,7 +44,6 @@ class HealthConnectDataController(
     private var recentImportDuration = initialImportDuration.coerceAtLeast(Duration.ofDays(1))
     private var refreshJob: Job? = null
     private var statsAllDataRefreshJob: Job? = null
-    private var fileOperationJob: Job? = null
     private var setupRequired = false
     private val mutableState = MutableStateFlow(
         HealthConnectUiState(
@@ -55,6 +51,17 @@ class HealthConnectDataController(
             fileWriteSupported = initialFileCapabilities.importSupported,
             fileDeletionSupported = initialFileCapabilities.deletionSupported,
         ),
+    )
+    private val fileTransfer = HealthConnectFileTransferCoordinator(
+        applicationContext = applicationContext,
+        scope = scope,
+        clock = clock,
+        zoneIdProvider = zoneIdProvider,
+        mutableState = mutableState,
+        isProviderAvailable = ::isProviderAvailable,
+        currentFileCapabilities = ::currentFileCapabilities,
+        packageDisplayName = ::packageDisplayName,
+        onRefreshNeeded = ::refresh,
     )
 
     val state: StateFlow<HealthConnectUiState> = mutableState.asStateFlow()
@@ -164,194 +171,16 @@ class HealthConnectDataController(
         setupRequired = false
     }
 
-    fun importSleepFiles(uris: List<Uri>) {
-        if (uris.isEmpty() || !beginFileOperation(HealthConnectFileOperation.IMPORTING)) return
-        fileOperationJob = scope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    importSleepFilesToHealthConnect(
-                        client = HealthConnectClient.getOrCreate(applicationContext),
-                        contentResolver = applicationContext.contentResolver,
-                        uris = uris,
-                        fallbackZoneId = zoneIdProvider(),
-                        callingPackageName = applicationContext.packageName,
-                        verifyExistingHealthConnectRecords = !currentFileCapabilities()
-                            .usesLegacyDirectImport,
-                    )
-                }
-                mutableState.update {
-                    it.copy(
-                        statsAllRecords = null,
-                        fileOperation = HealthConnectFileOperation.IDLE,
-                        fileImportResult = result,
-                        fileOperationMessage = result.summaryText(),
-                        fileOperationErrorMessage = result.errorMessage,
-                    )
-                }
-                if (result.committedRecordCount > 0) refresh()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                finishFileOperationWithError(failure, "Sleep file import failed")
-            }
-        }
-    }
+    fun importSleepFiles(uris: List<Uri>) = fileTransfer.importSleepFiles(uris)
 
-    fun prepareSleepExport(range: SleepExportRange) {
-        if (!isProviderAvailable || !beginPreparingExport()) return
-        fileOperationJob?.cancel()
-        fileOperationJob = scope.launch {
-            try {
-                val preparation = withContext(Dispatchers.IO) {
-                    HealthConnectClient.getOrCreate(applicationContext).prepareSleepExport(
-                        range = range,
-                        ownedPackageName = applicationContext.packageName,
-                        hasCompleteHistoryAccess = state.value.historyPermissionState
-                            .hasCompleteHistoryAccess,
-                        packageDisplayName = ::packageDisplayName,
-                    )
-                }
-                mutableState.update {
-                    it.copy(
-                        fileOperation = HealthConnectFileOperation.IDLE,
-                        exportPreparation = preparation,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                finishFileOperationWithError(failure, "Could not prepare sleep export")
-            }
-        }
-    }
+    fun prepareSleepExport(range: SleepExportRange) = fileTransfer.prepareSleepExport(range)
 
-    fun cancelSleepExport() {
-        if (state.value.fileOperation == HealthConnectFileOperation.PREPARING_EXPORT) {
-            fileOperationJob?.cancel()
-        }
-        mutableState.update {
-            it.copy(
-                fileOperation = HealthConnectFileOperation.IDLE,
-                exportPreparation = null,
-            )
-        }
-    }
+    fun cancelSleepExport() = fileTransfer.cancelSleepExport()
 
-    fun exportSleepRecords(uri: Uri, packageNames: Set<String>) {
-        val preparation = state.value.exportPreparation ?: return
-        if (packageNames.isEmpty() || !beginFileOperation(
-                HealthConnectFileOperation.EXPORTING,
-                requiresWriteSupport = false,
-            )
-        ) {
-            return
-        }
-        fileOperationJob = scope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    HealthConnectClient.getOrCreate(applicationContext).writeSleepExport(
-                        contentResolver = applicationContext.contentResolver,
-                        uri = uri,
-                        range = preparation.range,
-                        packageNames = packageNames,
-                        ownedPackageName = applicationContext.packageName,
-                        hasCompleteHistoryAccess = state.value.historyPermissionState
-                            .hasCompleteHistoryAccess,
-                        clock = clock,
-                    )
-                }
-                mutableState.update {
-                    it.copy(
-                        fileOperation = HealthConnectFileOperation.IDLE,
-                        exportPreparation = null,
-                        exportResult = result,
-                        fileOperationMessage = result.summaryText(),
-                        fileOperationErrorMessage = null,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                runCatching { applicationContext.contentResolver.delete(uri, null, null) }
-                finishFileOperationWithError(failure, "Sleep export failed")
-            }
-        }
-    }
+    fun exportSleepRecords(uri: Uri, packageNames: Set<String>) =
+        fileTransfer.exportSleepRecords(uri, packageNames)
 
-    fun deleteOwnedSleepRecords() {
-        if (!beginFileOperation(HealthConnectFileOperation.DELETING)) return
-        fileOperationJob = scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    HealthConnectClient.getOrCreate(applicationContext).deleteRecords(
-                        SleepSessionRecord::class,
-                        TimeRangeFilter.before(MAX_HEALTH_CONNECT_EPOCH_MILLI_INSTANT),
-                    )
-                }
-                mutableState.update {
-                    it.copy(
-                        statsAllRecords = null,
-                        fileImportedRecordCount = 0,
-                        totalHistoryDays = null,
-                        fileOperation = HealthConnectFileOperation.IDLE,
-                        fileImportResult = null,
-                        fileOperationMessage = "Deleted imported records",
-                        fileOperationErrorMessage = null,
-                    )
-                }
-                refresh()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                finishFileOperationWithError(failure, "Imported record deletion failed")
-            }
-        }
-    }
-
-    private fun beginFileOperation(
-        operation: HealthConnectFileOperation,
-        requiresWriteSupport: Boolean = true,
-    ): Boolean {
-        val operationWriteSupported = when (operation) {
-            HealthConnectFileOperation.IMPORTING -> state.value.fileWriteSupported
-            HealthConnectFileOperation.DELETING -> state.value.fileDeletionSupported
-            else -> true
-        }
-        if (!isProviderAvailable || (requiresWriteSupport && !operationWriteSupported)) {
-            return false
-        }
-        while (true) {
-            val current = mutableState.value
-            if (current.fileOperation != HealthConnectFileOperation.IDLE) return false
-            if (mutableState.compareAndSet(current, current.withFileOperationStarted(operation))) {
-                return true
-            }
-        }
-    }
-
-    private fun beginPreparingExport(): Boolean {
-        while (true) {
-            val current = mutableState.value
-            if (current.fileOperation != HealthConnectFileOperation.IDLE &&
-                current.fileOperation != HealthConnectFileOperation.PREPARING_EXPORT
-            ) {
-                return false
-            }
-            val preparing = current.withFileOperationStarted(
-                HealthConnectFileOperation.PREPARING_EXPORT,
-            )
-            if (mutableState.compareAndSet(current, preparing)) return true
-        }
-    }
-
-    private fun finishFileOperationWithError(failure: Exception, fallback: String) {
-        mutableState.update {
-            it.copy(
-                fileOperation = HealthConnectFileOperation.IDLE,
-                fileOperationErrorMessage = failure.message ?: fallback,
-            )
-        }
-    }
+    fun deleteOwnedSleepRecords() = fileTransfer.deleteOwnedSleepRecords()
 
     private fun packageDisplayName(packageName: String): String =
         healthConnectAppNames[packageName] ?: runCatching {
@@ -597,82 +426,5 @@ class HealthConnectDataController(
             HealthPermission.getReadPermission(SleepSessionRecord::class)
         private val SLEEP_WRITE_PERMISSION =
             HealthPermission.getWritePermission(SleepSessionRecord::class)
-    }
-}
-
-internal fun HealthConnectClient.historyPermissionState(
-    grantedPermissions: Set<String>,
-): HistoryPermissionState = historyPermissionState(
-    grantedPermissions = grantedPermissions,
-    featureAvailable = features.getFeatureStatus(
-        HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY,
-    ) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE,
-)
-
-internal fun historyPermissionState(
-    grantedPermissions: Set<String>,
-    featureAvailable: Boolean,
-): HistoryPermissionState = when {
-    HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in grantedPermissions ->
-        HistoryPermissionState.GRANTED
-    featureAvailable -> HistoryPermissionState.AVAILABLE_NOT_GRANTED
-    else -> HistoryPermissionState.UNAVAILABLE
-}
-
-/**
- * Health Connect transports instant bounds as epoch milliseconds. [Instant.MAX] cannot be
- * represented by a [Long] in that form and causes `long overflow` before the provider is called.
- */
-internal val MAX_HEALTH_CONNECT_EPOCH_MILLI_INSTANT: Instant =
-    Instant.ofEpochMilli(Long.MAX_VALUE)
-
-internal fun isLegacyDirectFileImportSupported(
-    allowLegacyFileImport: Boolean,
-    sdkInt: Int,
-): Boolean = allowLegacyFileImport &&
-    sdkInt in Build.VERSION_CODES.P until Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-
-internal data class SleepFileCapabilities(
-    val importSupported: Boolean,
-    val deletionSupported: Boolean,
-    val usesLegacyDirectImport: Boolean,
-    val importRequiresHistoryPermission: Boolean,
-)
-
-internal fun sleepFileCapabilities(
-    sdkInt: Int,
-    historyPermissionState: HistoryPermissionState,
-    allowLegacyFileImport: Boolean,
-): SleepFileCapabilities {
-    if (historyPermissionState != HistoryPermissionState.UNAVAILABLE) {
-        return SleepFileCapabilities(
-            importSupported = true,
-            deletionSupported = true,
-            usesLegacyDirectImport = false,
-            importRequiresHistoryPermission =
-                sdkInt < Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
-        )
-    }
-    val legacyDirectImport = isLegacyDirectFileImportSupported(
-        allowLegacyFileImport = allowLegacyFileImport,
-        sdkInt = sdkInt,
-    )
-    return SleepFileCapabilities(
-        importSupported = legacyDirectImport,
-        deletionSupported = false,
-        usesLegacyDirectImport = legacyDirectImport,
-        importRequiresHistoryPermission = false,
-    )
-}
-
-internal fun sleepFileImportPermissions(
-    capabilities: SleepFileCapabilities,
-): Set<String> = buildSet {
-    if (!capabilities.usesLegacyDirectImport) {
-        add(HealthPermission.getReadPermission(SleepSessionRecord::class))
-    }
-    add(HealthPermission.getWritePermission(SleepSessionRecord::class))
-    if (capabilities.importRequiresHistoryPermission) {
-        add(HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
     }
 }
