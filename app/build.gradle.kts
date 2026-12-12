@@ -5,19 +5,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val requestedTaskNames = gradle.startParameter.taskNames
-fun requestedTask(taskName: String): Boolean =
-    requestedTaskNames.any { it == taskName || it == ":app:$taskName" }
-
-val gestureTestRequested = requestedTask("gestureTest")
-val connectedGestureTestRequested = requestedTask("connectedGestureAndroidTest")
+val connectedGestureTestRequested = gradle.startParameter.taskNames.any {
+    it == "connectedGestureAndroidTest" || it == ":app:connectedGestureAndroidTest"
+}
 val connectedGestureResultsDir = layout.buildDirectory.dir("outputs/androidTest-results/connected/debug")
-
-fun String.toFileNameSegment(): String =
-    trim()
-        .replace(Regex("""[^\p{Alnum}._-]+"""), "-")
-        .trim('-', '.', '_')
-        .ifBlank { "app" }
 
 val releaseApkAppName = providers.fileContents(
     layout.projectDirectory.file("src/main/res/values/strings.xml")
@@ -26,14 +17,19 @@ val releaseApkAppName = providers.fileContents(
         .find(stringsXml)
         ?.groupValues
         ?.get(1)
-        ?.toFileNameSegment()
+        ?.trim()
+        ?.replace(Regex("""[^\p{Alnum}._-]+"""), "-")
+        ?.trim('-', '.', '_')
+        ?.ifBlank { "app" }
         ?: "app"
-}.get()
+}.orElse("app")
 
-val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystorePropertiesText = providers.fileContents(
+    rootProject.layout.projectDirectory.file("keystore.properties")
+).asText.orNull
 val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.isFile) {
-        keystorePropertiesFile.inputStream().use(::load)
+    if (keystorePropertiesText != null) {
+        load(keystorePropertiesText.reader())
     }
 }
 
@@ -88,8 +84,6 @@ android {
             optimization {
                 enable = true
             }
-            isMinifyEnabled = true
-            isShrinkResources = true
         }
     }
     compileOptions {
@@ -109,7 +103,11 @@ kotlin {
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("$releaseApkAppName-${output.versionName.get()}.apk")
+            output.outputFileName.set(
+                releaseApkAppName.zip(output.versionName) { appName, versionName ->
+                    "$appName-$versionName.apk"
+                }
+            )
         }
     }
 }
@@ -138,10 +136,22 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
-tasks.register("gestureTest") {
+tasks.register<Test>("gestureTest") {
     group = "verification"
     description = "Runs JVM actogram gesture tests and prints per-frame diagnostic tables."
-    dependsOn("testDebugUnitTest")
+    val debugUnitTest = tasks.named<Test>("testDebugUnitTest").get()
+    testClassesDirs = debugUnitTest.testClassesDirs
+    classpath = debugUnitTest.classpath
+    shouldRunAfter(debugUnitTest)
+    filter {
+        includeTestsMatching("one.aozora.darkhour.ui.actogram.ActogramGesture*")
+    }
+    systemProperty("darkhour.gestureFrames", "true")
+    outputs.upToDateWhen { false }
+    testLogging {
+        showStandardStreams = true
+        events("passed", "failed", "standardOut", "standardError")
+    }
 }
 
 tasks.register("connectedGestureAndroidTest") {
@@ -175,20 +185,6 @@ tasks.register("connectedGestureAndroidTest") {
                 println("Connected gesture diagnostics from ${logFile.name}:")
                 gestureLines.forEach(::println)
             }
-        }
-    }
-}
-
-tasks.withType<Test>().configureEach {
-    if (gestureTestRequested && name == "testDebugUnitTest") {
-        filter {
-            includeTestsMatching("one.aozora.darkhour.ui.actogram.ActogramGesture*")
-        }
-        systemProperty("darkhour.gestureFrames", "true")
-        outputs.upToDateWhen { false }
-        testLogging {
-            showStandardStreams = true
-            events("passed", "failed", "standardOut", "standardError")
         }
     }
 }
