@@ -153,6 +153,19 @@ fun StatsScreen(
             emptyList()
         }
     }
+    val durationChartRecords = remember(showAllDataStats, records, resolvedPeriodogramRange) {
+        if (showAllDataStats) {
+            filterSleepRecordsByEndMonth(records, resolvedPeriodogramRange)
+        } else {
+            records
+        }
+    }
+    val weekdaySleepBreakdown = remember(durationChartRecords) {
+        calculateWeekdaySleepDuration(durationChartRecords)
+    }
+    val monthlySleepBreakdown = remember(durationChartRecords) {
+        calculateMonthlySleepDuration(durationChartRecords)
+    }
     val mainSleepsCount = remember(records) { records.count { it.isMainSleep } }
     val metrics = remember(records, analysis.globalDailyDrift) {
         calculateStatsMetrics(records, analysis.globalDailyDrift)
@@ -202,6 +215,7 @@ fun StatsScreen(
                     modifier = Modifier
                         .weight(1.2f)
                         .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
                 ) {
                     HeaderText(
                         scopeSummary = scopeSummary,
@@ -228,14 +242,14 @@ fun StatsScreen(
                         StatsLoadingIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .height(220.dp),
                         )
                     } else {
                         PeriodogramChart(
                             result = periodogram,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .height(240.dp),
                         )
                     }
                     if (showAllDataStats && !isAllDataLoading) {
@@ -246,6 +260,18 @@ fun StatsScreen(
                             onSelectedYearsChange = {
                                 onSettingsChange(settings.copy(selectedTauYears = it))
                             },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (!isAllDataLoading) {
+                        Spacer(Modifier.height(16.dp))
+                        WeekdaySleepChartSection(
+                            breakdown = weekdaySleepBreakdown,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        MonthlySleepChartSection(
+                            breakdown = monthlySleepBreakdown,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -375,6 +401,16 @@ fun StatsScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (!isAllDataLoading) {
+                    WeekdaySleepChartSection(
+                        breakdown = weekdaySleepBreakdown,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    MonthlySleepChartSection(
+                        breakdown = monthlySleepBreakdown,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }

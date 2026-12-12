@@ -15,6 +15,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 
 class StatsScreenTest {
     @Test
@@ -317,11 +318,130 @@ class StatsScreenTest {
         assertNull(tauDayAtX(9f, 10f, 110f))
     }
 
+    @Test
+    fun weekdaySleepBreakdownAssignsToEndDateSplitsNapsAndHandlesGaps() {
+        val records = listOf(
+            // Starts Mon 2026-06-01 23:00+03:00, ends Tue 2026-06-02 07:00+03:00 -> counts on Tuesday
+            record(
+                start = "2026-06-01T20:00:00Z",
+                end = "2026-06-02T04:00:00Z",
+                durationHours = 8.0,
+                minutesAsleep = 420,
+                isMainSleep = true,
+                zoneOffset = ZoneOffset.ofHours(3),
+            ),
+            // Nap ending same Tuesday 2026-06-02 15:00+03:00 -> stacks on Tuesday
+            record(
+                start = "2026-06-02T11:00:00Z",
+                end = "2026-06-02T12:00:00Z",
+                durationHours = 1.0,
+                minutesAsleep = 60,
+                isMainSleep = false,
+                zoneOffset = ZoneOffset.ofHours(3),
+            ),
+            // 1-day skip on Wed 2026-06-03 (<3 days -> included as 0h tracked day!)
+            // Next sleep ends Thu 2026-06-04 08:00+03:00 -> counts on Thursday
+            record(
+                start = "2026-06-03T21:00:00Z",
+                end = "2026-06-04T05:00:00Z",
+                durationHours = 8.0,
+                minutesAsleep = 480,
+                isMainSleep = true,
+                zoneOffset = ZoneOffset.ofHours(3),
+            ),
+            // 5-day untracked gap (Jun 5..9 -> >=3 days -> excluded!)
+            // Next sleep ends Wed 2026-06-10 08:00+03:00 -> counts on Wednesday (2nd Wed tracked)
+            record(
+                start = "2026-06-09T23:00:00Z",
+                end = "2026-06-10T05:00:00Z",
+                durationHours = 6.0,
+                minutesAsleep = 360,
+                isMainSleep = true,
+                zoneOffset = ZoneOffset.ofHours(3),
+            ),
+        )
+
+        val breakdown = calculateWeekdaySleepDuration(records)
+        assertTrue(breakdown.hasData)
+        assertTrue(breakdown.hasNaps)
+
+        val mon = breakdown.buckets[0]
+        val tue = breakdown.buckets[1]
+        val wed = breakdown.buckets[2]
+        val thu = breakdown.buckets[3]
+        val fri = breakdown.buckets[4]
+
+        assertEquals(0, mon.dayCount)
+        assertEquals(1, tue.dayCount)
+        assertEquals(8.0, tue.totalSleepHours, 0.0001)
+        assertEquals(7.0, tue.mainSleepHours, 0.0001)
+        assertEquals(1.0, tue.napHours, 0.0001)
+        // Two tracked Wednesdays: Jun 3 (0h) + Jun 10 (6h) -> 3.0h avg
+        assertEquals(2, wed.dayCount)
+        assertEquals(3.0, wed.totalSleepHours, 0.0001)
+        assertEquals(1, thu.dayCount)
+        assertEquals(8.0, thu.totalSleepHours, 0.0001)
+        // Untracked gap days (Fri..Tue) excluded
+        assertEquals(0, fri.dayCount)
+        assertEquals((8.0 + 0.0 + 8.0 + 6.0) / 4.0, breakdown.overallMeanHours, 0.0001)
+    }
+
+    @Test
+    fun monthlySleepBreakdownAndEndMonthFilterRespectEndDate() {
+        val juneOvernightEndingInJuly = record(
+            start = "2026-06-30T22:00:00Z",
+            end = "2026-07-01T06:00:00Z",
+            durationHours = 8.0,
+            minutesAsleep = 450,
+        )
+        val juneSleep = record(
+            start = "2026-06-15T00:00:00Z",
+            end = "2026-06-15T07:00:00Z",
+            durationHours = 7.0,
+            minutesAsleep = 390,
+        )
+
+        val filteredJuneOnly = filterSleepRecordsByEndMonth(
+            records = listOf(juneSleep, juneOvernightEndingInJuly),
+            range = ResolvedPeriodogramMonthRange(
+                newest = YearMonth.of(2026, 6),
+                oldest = YearMonth.of(2026, 6),
+            ),
+        )
+        assertEquals(listOf(juneSleep), filteredJuneOnly)
+
+        val breakdown = calculateMonthlySleepDuration(listOf(juneSleep, juneOvernightEndingInJuly))
+        assertEquals(1, breakdown.buckets[5].dayCount) // Jun
+        assertEquals(6.5, breakdown.buckets[5].totalSleepHours, 0.0001)
+        assertEquals(1, breakdown.buckets[6].dayCount) // Jul
+        assertEquals(7.5, breakdown.buckets[6].totalSleepHours, 0.0001)
+    }
+
+    @Test
+    fun durationChartAxisAndBucketSelectionHandlePartialData() {
+        val buckets = listOf(
+            SleepDurationBucket("Jan", "January", 10, 8.1, 7.0, 1.1, 8.6),
+            SleepDurationBucket("Feb", "February", 0, 0.0, 0.0, 0.0, 0.0),
+            SleepDurationBucket("Mar", "March", 10, 7.4, 6.4, 1.0, 8.0),
+        )
+        assertEquals(9.0, weekdaySleepAxisMax(buckets), 0.0001)
+        val range = monthlySleepAxisRange(buckets)
+        assertTrue(range.min <= 7.0)
+        assertTrue(range.max >= 8.5)
+        assertTrue(range.max - range.min >= 1.5)
+
+        assertEquals(0, bucketIndexAtX(buckets, positionX = 15f, plotLeft = 10f, plotRight = 100f))
+        assertEquals(2, bucketIndexAtX(buckets, positionX = 95f, plotLeft = 10f, plotRight = 100f))
+        assertNull(bucketIndexAtX(buckets, positionX = 5f, plotLeft = 10f, plotRight = 100f))
+    }
+
     private fun record(
         start: String,
         end: String,
         durationHours: Double,
         minutesAsleep: Int,
+        isMainSleep: Boolean = true,
+        zoneOffset: ZoneOffset? = null,
     ) = SleepRecord(
         logId = start.hashCode().toLong(),
         dateOfSleep = LocalDate.parse(start.substringBefore('T')),
@@ -332,7 +452,9 @@ class StatsScreenTest {
         efficiency = 0,
         minutesAsleep = minutesAsleep,
         minutesAwake = (durationHours * 60).toInt() - minutesAsleep,
-        isMainSleep = true,
+        isMainSleep = isMainSleep,
+        startZoneOffset = zoneOffset,
+        endZoneOffset = zoneOffset,
     )
 
     private fun circadianDay(
