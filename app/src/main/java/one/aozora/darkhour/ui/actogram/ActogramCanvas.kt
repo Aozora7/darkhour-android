@@ -48,6 +48,7 @@ fun ActogramCanvas(
 ) {
     val density = LocalDensity.current
     val chartColors = DarkHourTheme.colors
+    val drawPaints = remember { ActogramDrawPaints() }
     val use24HourTime = useIsoDateTime || android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val currentRowHeight by rememberUpdatedState(options.rowHeightDp)
     val currentRowHeightChange by rememberUpdatedState(onRowHeightChange)
@@ -72,11 +73,13 @@ fun ActogramCanvas(
         ).toInt()
         val legendRowCount = if (layout.hasRealData) 2 else 0
         val displayRowCount = max(layout.rows.size + legendRowCount, rowsNeededForViewport)
-        val displayedRows = layout.rowsForDisplay(
-            order = options.order,
-            minimumRows = displayRowCount,
-            includeLegend = true,
-        )
+        val displayedRows = remember(layout, options.order, displayRowCount) {
+            layout.rowsForDisplay(
+                order = options.order,
+                minimumRows = displayRowCount,
+                includeLegend = true,
+            )
+        }
         val tauMode = abs(layout.rowHours - 24.0) >= 0.0001
         val displayedLabels = remember(
             displayedRows,
@@ -98,9 +101,10 @@ fun ActogramCanvas(
                 }
             }
         }
+        val labelTextSizePx = actogramLabelTextSizePx(rowHeightPx, density.density, tauMode)
         val labelWidthPx = remember(
             displayedLabels,
-            rowHeightPx,
+            labelTextSizePx,
             density.density,
             tauMode,
             useIsoDateTime,
@@ -225,6 +229,7 @@ fun ActogramCanvas(
                 drawActogram(
                     layout = layout,
                     displayedRows = displayedRows,
+                    displayedLabels = displayedLabels,
                     visibleRows = visibleRows,
                     verticalScrollOffset = scrollOffsetPx,
                     rowHeightDp = displayedRowHeightDp,
@@ -234,6 +239,7 @@ fun ActogramCanvas(
                     useIsoDateTime = useIsoDateTime,
                     labelWidth = labelWidthPx,
                     colors = chartColors,
+                    paints = drawPaints,
                 )
             }
         }

@@ -40,6 +40,11 @@ fun PeriodogramChart(
 ) {
     val points = result.trimmedPoints.ifEmpty { result.points }
     var selectedPoint by remember(result) { mutableStateOf<PeriodogramPoint?>(null) }
+    val linePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val maxPower = remember(points, result.significanceThreshold) {
+        maxOf(points.maxOfOrNull { it.power } ?: 0.0, result.significanceThreshold, 0.01)
+    }
     val colors = DarkHourTheme.colors
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
@@ -86,7 +91,6 @@ fun PeriodogramChart(
             val bottom = size.height - 36.dp.toPx() // More space for axis title
             val minPeriod = points.first().period
             val maxPeriod = points.last().period
-            val maxPower = maxOf(points.maxOf { it.power }, result.significanceThreshold, 0.01)
 
             fun x(period: Double) =
                 left + ((period - minPeriod) / (maxPeriod - minPeriod).coerceAtLeast(0.001) * (right - left)).toFloat()
@@ -138,17 +142,17 @@ fun PeriodogramChart(
             drawLabelAtEnd("p<0.01", right, thresholdY, thresholdColor.copy(alpha = 0.8f))
 
             // Main path and fill
-            val path = Path()
-            val fillPath = Path()
+            linePath.reset()
+            fillPath.reset()
             points.forEachIndexed { index, point ->
                 val px = x(point.period)
                 val py = y(point.power)
                 if (index == 0) {
-                    path.moveTo(px, py)
+                    linePath.moveTo(px, py)
                     fillPath.moveTo(px, bottom)
                     fillPath.lineTo(px, py)
                 } else {
-                    path.lineTo(px, py)
+                    linePath.lineTo(px, py)
                     fillPath.lineTo(px, py)
                 }
                 if (index == points.lastIndex) {
@@ -167,7 +171,7 @@ fun PeriodogramChart(
             )
 
             drawPath(
-                path = path,
+                path = linePath,
                 color = seriesColor,
                 style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
             )

@@ -6,6 +6,18 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private val ISO_DATE_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
+
+private val PATTERN_FORMATTER_CACHE =
+    ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+private fun cachedFormatter(pattern: String, locale: Locale): DateTimeFormatter =
+    PATTERN_FORMATTER_CACHE.computeIfAbsent(pattern to locale) { (p, loc) ->
+        DateTimeFormatter.ofPattern(p, loc)
+    }
 
 internal fun formatActogramDateTime(
     instant: Instant,
@@ -15,11 +27,10 @@ internal fun formatActogramDateTime(
     locale: Locale = Locale.getDefault(),
 ): String {
     if (useIsoDateTime) {
-        return instant.atOffset(offset)
-            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT))
+        return instant.atOffset(offset).format(ISO_DATE_TIME_FORMATTER)
     }
     val date = instant.atOffset(offset)
-        .format(DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
+        .format(cachedFormatter("MMM d, yyyy", locale))
         .replaceFirstChar { character ->
             if (character.isLowerCase()) character.titlecase(locale) else character.toString()
         }
@@ -32,7 +43,7 @@ internal fun formatActogramDate(
     locale: Locale = Locale.getDefault(),
 ): String {
     if (useIsoDateTime) return date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-    return date.format(DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
+    return date.format(cachedFormatter("MMM d, yyyy", locale))
         .replaceFirstChar { character ->
             if (character.isLowerCase()) character.titlecase(locale) else character.toString()
         }
@@ -50,7 +61,7 @@ internal fun formatActogramClock(
     locale: Locale = Locale.getDefault(),
 ): String {
     val pattern = if (use24HourTime) "HH:mm" else "h:mm a"
-    return instant.atOffset(offset).format(DateTimeFormatter.ofPattern(pattern, locale))
+    return instant.atOffset(offset).format(cachedFormatter(pattern, locale))
 }
 
 internal fun formatActogramRowLabel(
@@ -61,12 +72,11 @@ internal fun formatActogramRowLabel(
     locale: Locale = Locale.getDefault(),
 ): String {
     if (useIsoDateTime) {
-        return instant.atOffset(offset)
-            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT))
+        return instant.atOffset(offset).format(ISO_DATE_TIME_FORMATTER)
     }
     val pattern = if (use24HourTime) "MMM d, yyyy HH:mm" else "MMM d, yyyy h:mm a"
     return instant.atOffset(offset)
-        .format(DateTimeFormatter.ofPattern(pattern, locale))
+        .format(cachedFormatter(pattern, locale))
         .replaceFirstChar { character ->
             if (character.isLowerCase()) character.titlecase(locale) else character.toString()
         }

@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -56,16 +57,26 @@ internal fun AnalysisSettingsSection(
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
 ) {
+    var pendingForecastDays by remember(settings.forecastDays) {
+        mutableFloatStateOf(settings.forecastDays.toFloat())
+    }
+    val displayedForecastDays = pendingForecastDays.roundToInt()
+
     SettingsSection("Analysis") {
         SettingsSwitch("Include naps", settings.includeNaps) {
             onSettingsChange(settings.copy(includeNaps = it))
         }
-        Text("Forecast: ${settings.forecastDays} days", style = MaterialTheme.typography.bodyLarge)
+        Text("Forecast: $displayedForecastDays days", style = MaterialTheme.typography.bodyLarge)
         Slider(
-            value = settings.forecastDays.toFloat(),
-            onValueChange = { onSettingsChange(settings.copy(forecastDays = it.roundToInt())) },
+            value = pendingForecastDays,
+            onValueChange = { pendingForecastDays = it.roundToInt().toFloat() },
+            onValueChangeFinished = {
+                val updatedDays = pendingForecastDays.roundToInt()
+                if (updatedDays != settings.forecastDays) {
+                    onSettingsChange(settings.copy(forecastDays = updatedDays))
+                }
+            },
             valueRange = 0f..30f,
-            steps = 29,
         )
     }
 }
@@ -159,14 +170,13 @@ internal fun DataSettingsSection(
                 if (maxCustomDays > HealthDataRange.MINIMUM_CUSTOM_DAYS) {
                     Slider(
                         value = pendingCustomDays,
-                        onValueChange = onPendingCustomDaysChange,
+                        onValueChange = { onPendingCustomDaysChange(it.roundToInt().toFloat()) },
                         onValueChangeFinished = {
                             healthConnect.onDataRangeChange(
                                 HealthDataRange.custom(pendingCustomDays.roundToInt()),
                             )
                         },
                         valueRange = HealthDataRange.MINIMUM_CUSTOM_DAYS.toFloat()..maxCustomDays.toFloat(),
-                        steps = (maxCustomDays - HealthDataRange.MINIMUM_CUSTOM_DAYS - 1).coerceAtLeast(0),
                         modifier = Modifier.testTag("health_range_custom_days"),
                         enabled = providerAvailable,
                     )

@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import one.aozora.darkhour.BuildConfig
@@ -210,41 +211,54 @@ internal data class RememberedUserState(
 private fun rememberUserState(input: DarkHourAppStateInput): RememberedUserState {
     var settings by remember { mutableStateOf(input.initialSettings) }
     var options by remember { mutableStateOf(input.initialDisplayOptions) }
+    var lastPersistedOptions by remember { mutableStateOf(input.initialDisplayOptions) }
     var scheduleEntries by remember { mutableStateOf(input.initialScheduleEntries) }
     var pendingScheduleEditId by remember { mutableStateOf<Long?>(null) }
 
+    val onAppSettingsChange by rememberUpdatedState(input.onAppSettingsChange)
+    val onDisplayOptionsChange by rememberUpdatedState(input.onDisplayOptionsChange)
+    val onScheduleEntriesChange by rememberUpdatedState(input.onScheduleEntriesChange)
+
     LaunchedEffect(options) {
+        if (options == lastPersistedOptions) return@LaunchedEffect
         delay(300.milliseconds)
-        input.onDisplayOptionsChange(options)
+        lastPersistedOptions = options
+        onDisplayOptionsChange(options)
     }
 
-    fun updateSettings(updated: AppSettings) {
-        settings = updated
-        input.onAppSettingsChange(updated)
+    val updateSettings = remember {
+        { updated: AppSettings ->
+            settings = updated
+            onAppSettingsChange(updated)
+        }
     }
-
-    fun updateOptions(updated: ActogramDisplayOptions) {
-        options = updated
+    val updateOptions = remember {
+        { updated: ActogramDisplayOptions ->
+            options = updated
+        }
     }
-
-    fun updateScheduleEntries(updated: List<ScheduleEntry>) {
-        scheduleEntries = updated
-        input.onScheduleEntriesChange(updated)
+    val updateScheduleEntries = remember {
+        { updated: List<ScheduleEntry> ->
+            scheduleEntries = updated
+            onScheduleEntriesChange(updated)
+        }
     }
+    val onEditConsumed = remember { { pendingScheduleEditId = null } }
+    val onEditEntry = remember { { entryId: Long -> pendingScheduleEditId = entryId } }
 
     return RememberedUserState(
         appSettings = AppSettingsState(
             settings = settings,
-            onSettingsChange = ::updateSettings,
+            onSettingsChange = updateSettings,
         ),
         options = options,
-        onOptionsChange = ::updateOptions,
+        onOptionsChange = updateOptions,
         schedule = ScheduleState(
             entries = scheduleEntries,
             pendingEditId = pendingScheduleEditId,
-            onEntriesChange = ::updateScheduleEntries,
-            onEditConsumed = { pendingScheduleEditId = null },
-            onEditEntry = { entryId -> pendingScheduleEditId = entryId },
+            onEntriesChange = updateScheduleEntries,
+            onEditConsumed = onEditConsumed,
+            onEditEntry = onEditEntry,
         ),
     )
 }

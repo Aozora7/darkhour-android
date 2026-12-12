@@ -75,55 +75,51 @@ fun StatsScreen(
         statsAllRecords
             ?.let { records -> if (settings.includeNaps) records else records.filter { it.isMainSleep } }
     }
-    val allDataAnalysis = remember(
-        allDataRecords,
-        settings.forecastDays,
-        developerCircadian.algorithmId,
-        statsOverrides,
-    ) {
-        CircadianAnalyzer.analyze(
-            allDataRecords.orEmpty(),
-            extraDays = settings.forecastDays,
-            algorithmId = developerCircadian.algorithmId,
-            overrides = statsOverrides,
-        )
-    }
-    val selectedPeriodAnalysis = remember(
-        selectedAnalysis.records,
-        settings.forecastDays,
-        developerCircadian.algorithmId,
-        statsOverrides,
-    ) {
-        CircadianAnalyzer.analyze(
-            selectedAnalysis.records,
-            extraDays = settings.forecastDays,
-            algorithmId = developerCircadian.algorithmId,
-            overrides = statsOverrides,
-        )
-    }
     val records = when (dataScope) {
         StatsDataScope.SelectedPeriod -> selectedAnalysis.records
         StatsDataScope.AllAvailable -> allDataRecords.orEmpty()
     }
-    val analysis = when (dataScope) {
-        StatsDataScope.SelectedPeriod -> selectedPeriodAnalysis
-        StatsDataScope.AllAvailable -> allDataAnalysis
+    val analysis = remember(
+        records,
+        developerCircadian.algorithmId,
+        statsOverrides,
+    ) {
+        CircadianAnalyzer.analyze(
+            records,
+            extraDays = 0,
+            algorithmId = developerCircadian.algorithmId,
+            overrides = statsOverrides,
+        )
     }
     val showAllDataStats = dataScope == StatsDataScope.AllAvailable || !showDataScopeToggle
-    val currentMonth = YearMonth.now()
+    val currentMonth = remember { YearMonth.now() }
     val periodogramBounds = remember(records, currentMonth) {
         periodogramMonthBounds(records, currentMonth)
     }
     val resolvedPeriodogramRange = remember(settings.periodogramRange, periodogramBounds) {
         resolvePeriodogramMonthRange(settings.periodogramRange, periodogramBounds)
     }
-    val rangedPeriodogramRecords = remember(records, resolvedPeriodogramRange) {
-        filterPeriodogramRecords(records, resolvedPeriodogramRange)
+    val periodogram = remember(
+        showAllDataStats,
+        records,
+        resolvedPeriodogramRange,
+        selectedAnalysis.periodogram,
+        dataScope,
+    ) {
+        if (!showAllDataStats) {
+            selectedAnalysis.periodogram
+        } else {
+            val rangedRecords = filterPeriodogramRecords(records, resolvedPeriodogramRange)
+            if (
+                dataScope == StatsDataScope.SelectedPeriod &&
+                rangedRecords.size == selectedAnalysis.records.size
+            ) {
+                selectedAnalysis.periodogram
+            } else {
+                computePeriodogram(buildPeriodogramAnchors(rangedRecords))
+            }
+        }
     }
-    val rangedPeriodogram = remember(rangedPeriodogramRecords) {
-        computePeriodogram(buildPeriodogramAnchors(rangedPeriodogramRecords))
-    }
-    val periodogram = if (showAllDataStats) rangedPeriodogram else selectedAnalysis.periodogram
     val yearlyTauSeries = remember(analysis.days, showAllDataStats) {
         if (showAllDataStats) {
             calculateYearlyTauSeries(analysis.days)
@@ -131,14 +127,16 @@ fun StatsScreen(
             emptyList()
         }
     }
-    val mainSleeps = records.filter { it.isMainSleep }
-    val metrics = calculateStatsMetrics(records, analysis.globalDailyDrift)
+    val mainSleepsCount = remember(records) { records.count { it.isMainSleep } }
+    val metrics = remember(records, analysis.globalDailyDrift) {
+        calculateStatsMetrics(records, analysis.globalDailyDrift)
+    }
     val scopeSummary = statsScopeSummary(
         dataScope = dataScope,
         dataRange = healthConnect.dataRange,
         includeNaps = settings.includeNaps,
         recordCount = records.size,
-        mainSleepsCount = mainSleeps.size,
+        mainSleepsCount = mainSleepsCount,
     )
     val statusMessage = when {
         dataScope == StatsDataScope.AllAvailable && healthConnect.isStatsAllDataRefreshing ->

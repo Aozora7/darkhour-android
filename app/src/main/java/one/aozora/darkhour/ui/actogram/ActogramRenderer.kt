@@ -18,9 +18,25 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
 
+internal class ActogramDrawPaints {
+    val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+    }
+    val dateLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+    }
+    val legendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+    }
+    val emptyMessagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+    }
+}
+
 internal fun DrawScope.drawActogram(
     layout: ActogramLayout,
     displayedRows: List<ActogramDisplayRow>,
+    displayedLabels: List<String> = emptyList(),
     visibleRows: IntRange,
     verticalScrollOffset: Float,
     rowHeightDp: Float,
@@ -30,6 +46,7 @@ internal fun DrawScope.drawActogram(
     useIsoDateTime: Boolean,
     labelWidth: Float,
     colors: DarkHourColors = DarkHourDarkColors,
+    paints: ActogramDrawPaints = ActogramDrawPaints(),
 ) {
     val axisHeight = 30.dp.toPx()
     val rowHeight = rowHeightDp.dp.toPx()
@@ -48,7 +65,14 @@ internal fun DrawScope.drawActogram(
         rowHours = layout.rowHours,
         use24HourTime = use24HourTime,
         textColor = colors.actogramAxisText,
+        paint = paints.axisPaint,
     )
+    val labelRight = labelWidth - 6.dp.toPx()
+    paints.dateLabelPaint.color = colors.actogramLabelText.toArgb()
+    paints.dateLabelPaint.textSize =
+        (if (tauMode) 8.dp else 10.dp).toPx().coerceAtMost(rowHeight * 0.5f)
+    val dateLabelBaselineOffset =
+        -(paints.dateLabelPaint.ascent() + paints.dateLabelPaint.descent()) / 2f
 
     clipRect(top = axisHeight) {
         visibleRows.forEach { index ->
@@ -80,25 +104,29 @@ internal fun DrawScope.drawActogram(
             )
 
             if (options.showDateLabels) {
-                val label = displayRow.label(
+                val label = displayedLabels.getOrNull(index) ?: displayRow.label(
                     rowHours = layout.rowHours,
                     zoneOffset = layout.zoneOffset,
                     use24HourTime = use24HourTime,
                     useIsoDateTime = useIsoDateTime,
                 )
-                drawDateLabel(
-                    label = label,
-                    right = labelWidth - 6.dp.toPx(),
-                    top = top,
-                    rowHeight = rowHeight,
-                    compact = tauMode,
-                    textColor = colors.actogramLabelText,
+                drawContext.canvas.nativeCanvas.drawText(
+                    label,
+                    labelRight,
+                    centerY + dateLabelBaselineOffset,
+                    paints.dateLabelPaint,
                 )
             }
 
             if (displayRow is ActogramDisplayRow.Legend) {
                 when (displayRow.kind) {
-                    ActogramLegendKind.STAGES -> drawStagesLegend(labelWidth, top, rowHeight, colors)
+                    ActogramLegendKind.STAGES -> drawStagesLegend(
+                        labelWidth = labelWidth,
+                        top = top,
+                        rowHeight = rowHeight,
+                        colors = colors,
+                        paint = paints.legendPaint,
+                    )
                     ActogramLegendKind.OVERLAYS -> {
                         drawOverlaysLegend(
                             left = labelWidth,
@@ -106,6 +134,7 @@ internal fun DrawScope.drawActogram(
                             rowHeight = rowHeight,
                             scheduleItems = displayRow.legendItems,
                             colors = colors,
+                            paint = paints.legendPaint,
                         )
                     }
                 }
@@ -208,7 +237,7 @@ internal fun DrawScope.drawActogram(
     }
 
     if (!layout.hasRealData) {
-        drawEmptyMessage(colors.actogramLabelText)
+        drawEmptyMessage(colors.actogramLabelText, paints.emptyMessagePaint)
     }
 }
 
@@ -220,12 +249,10 @@ private fun DrawScope.drawHourAxis(
     rowHours: Double,
     use24HourTime: Boolean,
     textColor: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColor.toArgb()
-        textSize = 10.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+    paint.color = textColor.toArgb()
+    paint.textSize = 10.dp.toPx()
     val hourWidth = plotWidth / displayedHours.toFloat()
     val rightEdge = size.width - 4.dp.toPx()
     for (hour in 0..displayedHours.toInt() step 6) {
@@ -324,32 +351,12 @@ private fun DrawScope.drawOverlay(
     }
 }
 
-private fun DrawScope.drawDateLabel(
-    label: String,
-    right: Float,
-    top: Float,
-    rowHeight: Float,
-    compact: Boolean,
-    textColor: Color,
-) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColor.toArgb()
-        textSize = (if (compact) 8.dp else 10.dp).toPx().coerceAtMost(rowHeight * 0.5f)
-        textAlign = Paint.Align.RIGHT
-    }
-    drawContext.canvas.nativeCanvas.drawText(
-        label,
-        right,
-        top + rowHeight / 2f - (paint.ascent() + paint.descent()) / 2f,
-        paint,
-    )
-}
-
 private fun DrawScope.drawStagesLegend(
     labelWidth: Float,
     top: Float,
     rowHeight: Float,
     colors: DarkHourColors,
+    paint: Paint,
 ) {
     drawLegendItems(
         items = listOf(
@@ -362,6 +369,7 @@ private fun DrawScope.drawStagesLegend(
         top = top,
         rowHeight = rowHeight,
         textColor = colors.actogramLabelText,
+        paint = paint,
     )
 }
 
@@ -371,6 +379,7 @@ private fun DrawScope.drawOverlaysLegend(
     rowHeight: Float,
     scheduleItems: List<ActogramLegendItem>,
     colors: DarkHourColors,
+    paint: Paint,
 ) {
     drawLegendItems(
         items = listOf(
@@ -383,6 +392,7 @@ private fun DrawScope.drawOverlaysLegend(
         top = top,
         rowHeight = rowHeight,
         textColor = colors.actogramLabelText,
+        paint = paint,
     )
 }
 
@@ -397,17 +407,15 @@ private fun DrawScope.drawLegendItems(
     top: Float,
     rowHeight: Float,
     textColor: Color,
+    paint: Paint,
 ) {
     val swatchSize = (rowHeight * 0.42f).coerceIn(5.dp.toPx(), 10.dp.toPx())
     val textSize = (rowHeight * 0.45f).coerceIn(7.dp.toPx(), 10.dp.toPx())
     val gap = 6.dp.toPx()
     val itemGap = 12.dp.toPx()
     val centerY = top + rowHeight / 2f
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColor.toArgb()
-        this.textSize = textSize
-        textAlign = Paint.Align.LEFT
-    }
+    paint.color = textColor.toArgb()
+    paint.textSize = textSize
     var x = left
     val maxX = size.width - 10.dp.toPx()
     items.forEach { item ->
@@ -500,12 +508,9 @@ private fun scoreColor(score: Double?, colors: DarkHourColors): Color {
     return lerp(colors.sleepScoreLow, colors.sleepScoreHigh, value)
 }
 
-private fun DrawScope.drawEmptyMessage(textColor: Color) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColor.toArgb()
-        textSize = 14.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+private fun DrawScope.drawEmptyMessage(textColor: Color, paint: Paint) {
+    paint.color = textColor.toArgb()
+    paint.textSize = 14.dp.toPx()
     drawContext.canvas.nativeCanvas.drawText(
         "No sleep records",
         size.width / 2f,

@@ -3,7 +3,7 @@ package one.aozora.darkhour.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import one.aozora.darkhour.core.circadian.CircadianAnalysis
 import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.core.model.SleepRecord
@@ -120,27 +120,27 @@ data class HealthConnectState(
     val onCancelSleepExport: () -> Unit,
 )
 
-val LocalSleepAnalysis = staticCompositionLocalOf<SleepAnalysisState> {
+val LocalSleepAnalysis = compositionLocalOf<SleepAnalysisState> {
     error("LocalSleepAnalysis was not provided")
 }
 
-val LocalAppSettings = staticCompositionLocalOf<AppSettingsState> {
+val LocalAppSettings = compositionLocalOf<AppSettingsState> {
     error("LocalAppSettings was not provided")
 }
 
-val LocalActogramDisplay = staticCompositionLocalOf<ActogramDisplayState> {
+val LocalActogramDisplay = compositionLocalOf<ActogramDisplayState> {
     error("LocalActogramDisplay was not provided")
 }
 
-val LocalDeveloperCircadian = staticCompositionLocalOf<DeveloperCircadianState> {
+val LocalDeveloperCircadian = compositionLocalOf<DeveloperCircadianState> {
     error("LocalDeveloperCircadian was not provided")
 }
 
-val LocalScheduleState = staticCompositionLocalOf<ScheduleState> {
+val LocalScheduleState = compositionLocalOf<ScheduleState> {
     error("LocalScheduleState was not provided")
 }
 
-val LocalHealthConnectState = staticCompositionLocalOf<HealthConnectState> {
+val LocalHealthConnectState = compositionLocalOf<HealthConnectState> {
     error("LocalHealthConnectState was not provided")
 }
 

@@ -140,17 +140,27 @@ fun DarkHourApp(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { DestinationItems.size })
     val scope = rememberCoroutineScope()
 
-    fun selectDestination(index: Int) {
-        scope.launch { pagerState.animateScrollToPage(index) }
+    val selectDestination = remember(pagerState, scope) {
+        { index: Int ->
+            scope.launch { pagerState.animateScrollToPage(index) }
+            Unit
+        }
     }
 
-    fun editScheduleEntry(entryId: Long) {
-        appState.schedule.onEditEntry(entryId)
-        val scheduleIndex = DestinationItems.indexOfFirst {
-            it.destination == DarkHourDestination.SCHEDULE
+    val editScheduleEntry = remember(appState.schedule.onEditEntry, selectDestination) {
+        { entryId: Long ->
+            appState.schedule.onEditEntry(entryId)
+            val scheduleIndex = DestinationItems.indexOfFirst {
+                it.destination == DarkHourDestination.SCHEDULE
+            }
+            if (scheduleIndex >= 0) selectDestination(scheduleIndex)
         }
-        if (scheduleIndex >= 0) selectDestination(scheduleIndex)
     }
+
+    val scheduleState = remember(appState.schedule, editScheduleEntry) {
+        appState.schedule.copy(onEditEntry = editScheduleEntry)
+    }
+    val onTransformingChange = remember { { blocked: Boolean -> pagerScrollBlocked = blocked } }
 
     val darkTheme = appState.appSettings.settings.themeMode.isDarkTheme(isSystemInDarkTheme())
 
@@ -160,7 +170,7 @@ fun DarkHourApp(
             appSettings = appState.appSettings,
             actogramDisplay = appState.actogramDisplay,
             developerCircadian = appState.developerCircadian,
-            schedule = appState.schedule.copy(onEditEntry = ::editScheduleEntry),
+            schedule = scheduleState,
             healthConnect = appState.healthConnect,
         ) {
             Surface(
@@ -175,12 +185,12 @@ fun DarkHourApp(
                         Row(Modifier.fillMaxSize()) {
                             AppNavigationRail(
                                 selectedIndex = pagerState.currentPage,
-                                onSelected = ::selectDestination,
+                                onSelected = selectDestination,
                             )
                             AppPager(
                                 pagerState = pagerState,
                                 userScrollEnabled = !pagerScrollBlocked,
-                                onTransformingChange = { pagerScrollBlocked = it },
+                                onTransformingChange = onTransformingChange,
                                 modifier = Modifier
                                     .weight(1f)
                                     .windowInsetsPadding(
@@ -200,14 +210,14 @@ fun DarkHourApp(
                                 AppNavigationBar(
                                     selectedIndex = pagerState.currentPage,
                                     pagerState = pagerState,
-                                    onSelected = ::selectDestination,
+                                    onSelected = selectDestination,
                                 )
                             },
                         ) { padding ->
                             AppPager(
                                 pagerState = pagerState,
                                 userScrollEnabled = !pagerScrollBlocked,
-                                onTransformingChange = { pagerScrollBlocked = it },
+                                onTransformingChange = onTransformingChange,
                                 modifier = Modifier.padding(padding),
                             )
                         }

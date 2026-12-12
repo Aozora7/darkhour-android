@@ -38,7 +38,13 @@ internal fun TauYearChart(
     colorYearRange: IntRange,
     modifier: Modifier = Modifier,
 ) {
-    val nonEmptySeries = series.filter { it.points.isNotEmpty() }.sortedByDescending { it.year }
+    val nonEmptySeries = remember(series) {
+        series.filter { it.points.isNotEmpty() }.sortedByDescending { it.year }
+    }
+    val axisRange = remember(nonEmptySeries) {
+        tauAxisRange(nonEmptySeries.flatMap { year -> year.points.map { it.tauHours } })
+    }
+    val seriesPath = remember { Path() }
     var selectedDayOfYear by remember(series) { mutableStateOf<Int?>(null) }
     val colors = DarkHourTheme.colors
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
@@ -84,8 +90,6 @@ internal fun TauYearChart(
             val bottom = size.height - 32.dp.toPx()
             if (right <= left || bottom <= top) return@Canvas
 
-            val allTau = nonEmptySeries.flatMap { year -> year.points.map { it.tauHours } }
-            val axisRange = tauAxisRange(allTau)
             val yMin = axisRange.min
             val yMax = axisRange.max
             val minYear = colorYearRange.first
@@ -134,14 +138,14 @@ internal fun TauYearChart(
 
             nonEmptySeries.forEach { yearly ->
                 val color = yearGradientColor(yearly.year, minYear, maxYear, yearStops)
-                val path = Path()
+                seriesPath.reset()
                 yearly.points.forEachIndexed { pointIndex, point ->
                     val px = x(point.dayOfYear)
                     val py = y(point.tauHours)
                     if (pointIndex == 0) {
-                        path.moveTo(px, py)
+                        seriesPath.moveTo(px, py)
                     } else {
-                        path.lineTo(px, py)
+                        seriesPath.lineTo(px, py)
                     }
                 }
                 if (yearly.points.size == 1) {
@@ -149,7 +153,7 @@ internal fun TauYearChart(
                     drawCircle(color, radius = 2.5.dp.toPx(), center = Offset(x(only.dayOfYear), y(only.tauHours)))
                 } else {
                     drawPath(
-                        path = path,
+                        path = seriesPath,
                         color = color,
                         style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
                     )
