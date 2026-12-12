@@ -1,6 +1,7 @@
 package one.aozora.darkhour.ui.stats
 
 import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
+import one.aozora.darkhour.core.circadian.CircadianAnalysis
 import one.aozora.darkhour.core.circadian.CircadianConfidence
 import one.aozora.darkhour.core.circadian.CircadianDay
 import one.aozora.darkhour.core.model.SleepRecord
@@ -565,29 +566,45 @@ class StatsScreenTest {
 
         val pattern = calculateSleepPatternSummary(records)!!
         assertEquals(3, pattern.trackedDays)
-        assertEquals(33, pattern.splitSleepPercent) // 1 of 3 days
-        assertEquals(67, pattern.monophasicPercent) // 2 of 3 days
+        assertEquals(2, pattern.singleSleepDays)
+        assertEquals(1, pattern.twoSleepDays)
+        assertEquals(0, pattern.threePlusSleepDays)
+        assertEquals(67, pattern.singleSleepPercent)
+        assertEquals(33, pattern.twoSleepPercent)
+        assertEquals(0, pattern.threePlusSleepPercent)
+        assertTrue(pattern.hasEpisodes)
         assertEquals(33, pattern.shortSleepPercent) // Wed Jun 3 only (Mon had 5+1=6h)
     }
 
     @Test
-    fun phaseDriftSkipsMultiDayGapsAndComputesMedianDriftPerMidpointBin() {
-        val records = listOf(
-            // Midpoint 04:00 -> next day midpoint 05:00 (+60m drift)
-            record("2026-06-01T00:00:00Z", "2026-06-01T08:00:00Z", 8.0, 480),
-            record("2026-06-02T01:00:00Z", "2026-06-02T09:00:00Z", 8.0, 480),
-            // 5-day gap -> should be ignored (>32h between midpoints)
-            // Midpoint 16:00 -> next day midpoint 17:30 (+90m drift)
-            record("2026-06-07T12:00:00Z", "2026-06-07T20:00:00Z", 8.0, 480),
-            record("2026-06-08T13:30:00Z", "2026-06-08T21:30:00Z", 8.0, 480),
+    fun rangedCircadianSummaryUsesGlobalAtFullRangeAndObservedMeanWhenNarrowed() {
+        val analysis = object : CircadianAnalysis {
+            override val days = listOf(
+                circadianDay("2026-04-10", tau = 24.4, weight = 0.9, hasAnchor = true),
+                circadianDay("2026-05-10", tau = 24.8, weight = 0.9, hasAnchor = true),
+                circadianDay("2026-05-11", tau = 25.2, weight = 0.9, hasAnchor = true),
+                circadianDay("2026-05-12", tau = 26.0, weight = 0.9, hasAnchor = false, isGap = true),
+                circadianDay("2026-05-13", tau = 26.5, weight = 0.9, hasAnchor = false, isForecast = true),
+            )
+            override val globalTau = 24.65
+            override val globalDailyDrift = 0.65
+            override val algorithmId = CircadianAlgorithmRegistry.CSF_ID
+            override val tau = 24.65
+            override val dailyDrift = 0.65
+            override val rSquared = 0.0
+        }
+        val mayRange = ResolvedPeriodogramMonthRange(
+            newest = YearMonth.of(2026, 5),
+            oldest = YearMonth.of(2026, 5),
         )
 
-        val drift = calculatePhaseDriftBreakdown(records)
-        assertEquals(2, drift.totalTransitions)
-        assertEquals(60.0, drift.buckets[1].medianDriftMinutes, 0.001) // 03-06h
-        assertEquals(90.0, drift.buckets[5].medianDriftMinutes, 0.001) // 15-18h
-        assertEquals(75.0, drift.overallMedianDriftMinutes, 0.001)
-        assertEquals(1, phaseDriftIndexAtX(drift.buckets, 25f, 10f, 170f))
+        val full = calculateRangedCircadianSummary(analysis, mayRange, isFullRange = true)
+        assertEquals(24.65, full.tau, 0.0001)
+        assertEquals(0.65, full.dailyDrift, 0.0001)
+
+        val narrowed = calculateRangedCircadianSummary(analysis, mayRange, isFullRange = false)
+        assertEquals(25.0, narrowed.tau, 0.0001)
+        assertEquals(1.0, narrowed.dailyDrift, 0.0001)
     }
 
     private fun record(

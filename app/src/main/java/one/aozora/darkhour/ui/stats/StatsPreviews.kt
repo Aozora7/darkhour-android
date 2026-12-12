@@ -210,26 +210,22 @@ private fun HourlySleepProfilePreview() {
 
 @LightDarkPreviews
 @Composable
-private fun PhaseDriftChartPreview() {
-    val medians = listOf(85.5, 47.0, 9.1, 5.0, 89.5, 99.5, 100.8, 102.5)
-    val breakdown = PhaseDriftBreakdown(
-        buckets = medians.mapIndexed { i, med ->
-            PhaseDriftBucket(
-                startHour = i * 3,
-                endHour = i * 3 + 3,
-                transitionCount = 120,
-                medianDriftMinutes = med,
-                meanDriftMinutes = med,
-            )
-        },
-        overallMedianDriftMinutes = 52.0,
-        totalTransitions = 960,
-    )
-
+private fun SleepEpisodesCardPreview() {
     DarkHourTheme {
         Surface {
-            PhaseDriftChartSection(
-                breakdown = breakdown,
+            SleepEpisodesCard(
+                summary = SleepPatternSummary(
+                    trackedDays = 1675,
+                    singleSleepDays = 1090,
+                    twoSleepDays = 435,
+                    threePlusSleepDays = 150,
+                    singleSleepPercent = 65,
+                    twoSleepPercent = 26,
+                    threePlusSleepPercent = 9,
+                    shortSleepPercent = 18,
+                    weekdayShortSleepPercent = 21,
+                    weekendShortSleepPercent = 11,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),

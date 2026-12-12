@@ -42,17 +42,19 @@ internal fun HeaderText(
     statusMessage: String?,
     onDataScopeChange: (StatsDataScope) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "Circadian stats",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            scopeSummary,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "Circadian stats",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                scopeSummary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (showDataScopeToggle) {
             StatsScopeToggle(
                 selectedScope = dataScope,
@@ -68,6 +70,19 @@ internal fun HeaderText(
             )
         }
     }
+}
+
+@Composable
+internal fun StatsSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(top = 4.dp),
+    )
 }
 
 @Composable
@@ -343,5 +358,101 @@ private fun formatStageDuration(minutes: Double): String {
         "%.1f h".format(minutes / 60.0)
     } else {
         "${totalMin}m"
+    }
+}
+
+@Composable
+internal fun SleepEpisodesCard(
+    summary: SleepPatternSummary,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DarkHourTheme.colors
+    Card(
+        modifier = modifier.testTag("sleep_episodes_card"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Sleep episodes per day",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp)),
+            ) {
+                if (summary.singleSleepPercent > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(summary.singleSleepPercent.toFloat())
+                            .height(10.dp)
+                            .background(colors.chartTeal),
+                    )
+                }
+                if (summary.twoSleepPercent > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(summary.twoSleepPercent.toFloat())
+                            .height(10.dp)
+                            .background(colors.circadianForecast),
+                    )
+                }
+                if (summary.threePlusSleepPercent > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(summary.threePlusSleepPercent.toFloat())
+                            .height(10.dp)
+                            .background(colors.chartThreshold),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                EpisodeSummaryColumn(
+                    label = "Single",
+                    percent = summary.singleSleepPercent,
+                    days = summary.singleSleepDays,
+                    color = colors.chartTeal,
+                )
+                EpisodeSummaryColumn(
+                    label = "2 sleeps",
+                    percent = summary.twoSleepPercent,
+                    days = summary.twoSleepDays,
+                    color = colors.circadianForecast,
+                )
+                EpisodeSummaryColumn(
+                    label = "3+",
+                    percent = summary.threePlusSleepPercent,
+                    days = summary.threePlusSleepDays,
+                    color = colors.chartThreshold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeSummaryColumn(
+    label: String,
+    percent: Int,
+    days: Int,
+    color: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ChartLegendSwatch(label = "$label $percent%", color = color)
+        Text(
+            text = "$days ${if (days == 1) "day" else "days"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

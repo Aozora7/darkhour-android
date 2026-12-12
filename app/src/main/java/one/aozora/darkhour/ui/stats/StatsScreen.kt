@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,10 +34,11 @@ import one.aozora.darkhour.core.periodogram.computePeriodogram
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.data.HistoryPermissionState
 import one.aozora.darkhour.ui.LocalAppSettings
+import one.aozora.darkhour.ui.LocalDeveloperCircadian
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalSleepAnalysis
-import one.aozora.darkhour.ui.LocalDeveloperCircadian
 import one.aozora.darkhour.ui.emptyCircadianAnalysis
+import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
 import java.time.YearMonth
 
 @Composable
@@ -114,6 +117,10 @@ fun StatsScreen(
     val resolvedPeriodogramRange = remember(settings.periodogramRange, periodogramBounds) {
         resolvePeriodogramMonthRange(settings.periodogramRange, periodogramBounds)
     }
+    val isFullPeriodogramRange = !showAllDataStats || (
+        settings.periodogramRange.newestMonth == null &&
+            settings.periodogramRange.oldestMonth == null
+        )
     val rangedPeriodogramRecords = remember(showAllDataStats, records, resolvedPeriodogramRange) {
         if (showAllDataStats) {
             filterPeriodogramRecords(records, resolvedPeriodogramRange)
@@ -160,6 +167,9 @@ fun StatsScreen(
             records
         }
     }
+    val rangedCircadian = remember(analysis, resolvedPeriodogramRange, isFullPeriodogramRange) {
+        calculateRangedCircadianSummary(analysis, resolvedPeriodogramRange, isFullPeriodogramRange)
+    }
     val weekdaySleepBreakdown = remember(durationChartRecords) {
         calculateWeekdaySleepDuration(durationChartRecords)
     }
@@ -172,24 +182,23 @@ fun StatsScreen(
     val bedtimeSleepBreakdown = remember(durationChartRecords) {
         calculateBedtimeHourSleepDuration(durationChartRecords)
     }
-    val phaseDriftBreakdown = remember(durationChartRecords) {
-        calculatePhaseDriftBreakdown(durationChartRecords)
-    }
     val sleepStagesSummary = remember(durationChartRecords) {
         calculateSleepStagesSummary(durationChartRecords)
     }
     val sleepPatternSummary = remember(durationChartRecords) {
         calculateSleepPatternSummary(durationChartRecords)
     }
-    val mainSleepsCount = remember(records) { records.count { it.isMainSleep } }
-    val metrics = remember(records, analysis.globalDailyDrift) {
-        calculateStatsMetrics(records, analysis.globalDailyDrift)
+    val mainSleepsCount = remember(durationChartRecords) {
+        durationChartRecords.count { it.isMainSleep }
+    }
+    val metrics = remember(durationChartRecords, rangedCircadian.dailyDrift) {
+        calculateStatsMetrics(durationChartRecords, rangedCircadian.dailyDrift)
     }
     val scopeSummary = statsScopeSummary(
         dataScope = dataScope,
         dataRange = healthConnect.dataRange,
         includeNaps = settings.includeNaps,
-        recordCount = records.size,
+        recordCount = durationChartRecords.size,
         mainSleepsCount = mainSleepsCount,
     )
     val statusMessage = when {
@@ -206,6 +215,34 @@ fun StatsScreen(
         dataScope == StatsDataScope.AllAvailable &&
             statsAllRecords == null &&
             healthConnect.statsAllDataError == null
+
+    val tauMetric = Metric(
+        label = "Tau",
+        value = "%.2f h".format(rangedCircadian.tau),
+        detail = signedMinutes(rangedCircadian.dailyDrift * 60.0),
+    )
+    val peakPeriodMetric = Metric(
+        label = "Peak period",
+        value = "%.2f h".format(periodogram.peakPeriod),
+        detail = "Power %.2f".format(periodogram.peakPower),
+    )
+    val sleepPerDayMetric = Metric(
+        label = "Sleep per day",
+        value = metrics.sleepHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
+        detail = metrics.daySpan.takeIf { it > 0 }?.let { "Across $it days" } ?: "No data",
+    )
+    val timeInBedMetric = Metric(
+        label = "Time in bed per day",
+        value = metrics.timeInBedHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
+        detail = metrics.efficiencyPercent?.let { "$it% efficiency" } ?: "No efficiency",
+    )
+    val cumulativeShiftMetric = Metric(
+        label = "Cumulative shift",
+        value = metrics.cumulativeShiftDays?.let(::signedDays) ?: "—",
+        detail = metrics.daySpan.takeIf { it > 0 }?.let { "Over $it days" } ?: "No data",
+    )
+    val shortSleepMetric = shortSleepMetric(sleepPatternSummary)
+
     fun selectDataScope(scope: StatsDataScope) {
         if (scope == StatsDataScope.AllAvailable && !providerAvailable) return
         onSettingsChange(settings.copy(statsUseAllData = scope == StatsDataScope.AllAvailable))
@@ -216,181 +253,131 @@ fun StatsScreen(
         }
     }
 
+    val showRangeControl = showAllDataStats && records.isNotEmpty()
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
+        val horizontalPadding = if (isWide) 20.dp else 16.dp
 
-        if (isWide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                Column(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("stats_screen"),
+        ) {
+            StatsPinnedHeader(
+                scopeSummary = scopeSummary,
+                dataScope = dataScope,
+                showDataScopeToggle = showDataScopeToggle,
+                allAvailableEnabled = providerAvailable,
+                statusMessage = statusMessage,
+                showRangeControl = showRangeControl,
+                rangeSelection = settings.periodogramRange,
+                rangeBounds = periodogramBounds,
+                useIsoDateTime = settings.useIsoDateTime,
+                horizontalPadding = horizontalPadding,
+                onDataScopeChange = ::selectDataScope,
+                onRangeSelectionChange = {
+                    onSettingsChange(settings.copy(periodogramRange = it))
+                },
+                onRangeDraggingChange = onPagerScrollBlockedChange,
+            )
+
+            if (isWide) {
+                Row(
                     modifier = Modifier
-                        .weight(1.2f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    HeaderText(
-                        scopeSummary = scopeSummary,
-                        dataScope = dataScope,
-                        showDataScopeToggle = showDataScopeToggle,
-                        allAvailableEnabled = providerAvailable,
-                        statusMessage = statusMessage,
-                        onDataScopeChange = ::selectDataScope,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    if (showAllDataStats && records.isNotEmpty()) {
-                        PeriodogramRangeControl(
-                            selection = settings.periodogramRange,
-                            bounds = periodogramBounds,
-                            useIsoDateTime = settings.useIsoDateTime,
-                            onSelectionChange = {
-                                onSettingsChange(settings.copy(periodogramRange = it))
-                            },
-                            onDraggingChange = onPagerScrollBlockedChange,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (isAllDataLoading) {
-                        StatsLoadingIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp),
-                        )
-                    } else {
-                        PeriodogramChart(
-                            result = periodogram,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(240.dp),
-                        )
-                    }
-                    if (showAllDataStats && !isAllDataLoading) {
-                        Spacer(Modifier.height(16.dp))
-                        YearlyTauSection(
-                            series = yearlyTauSeries,
-                            selectedYears = selectedTauYears(yearlyTauSeries, settings.selectedTauYears),
-                            onSelectedYearsChange = {
-                                onSettingsChange(settings.copy(selectedTauYears = it))
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (!isAllDataLoading) {
-                        Spacer(Modifier.height(16.dp))
-                        WeekdaySleepChartSection(
-                            breakdown = weekdaySleepBreakdown,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        MonthlySleepChartSection(
-                            breakdown = monthlySleepBreakdown,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        HourlySleepProfileSection(
-                            profile = hourlySleepProfile,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        BedtimeSleepChartSection(
-                            breakdown = bedtimeSleepBreakdown,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (phaseDriftBreakdown.hasEnoughPhaseCoverage) {
-                            Spacer(Modifier.height(16.dp))
-                            PhaseDriftChartSection(
-                                breakdown = phaseDriftBreakdown,
+                    Column(
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        if (isAllDataLoading) {
+                            StatsLoadingIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp),
+                            )
+                        } else {
+                            PeriodogramChart(
+                                result = periodogram,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(240.dp),
+                            )
+                        }
+                        if (showAllDataStats && !isAllDataLoading) {
+                            YearlyTauSection(
+                                series = yearlyTauSeries,
+                                selectedYears = selectedTauYears(yearlyTauSeries, settings.selectedTauYears),
+                                onSelectedYearsChange = {
+                                    onSettingsChange(settings.copy(selectedTauYears = it))
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (!isAllDataLoading) {
+                            StatsSectionHeader("Sleep duration")
+                            WeekdaySleepChartSection(
+                                breakdown = weekdaySleepBreakdown,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            MonthlySleepChartSection(
+                                breakdown = monthlySleepBreakdown,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            StatsSectionHeader("Sleep timing")
+                            HourlySleepProfileSection(
+                                profile = hourlySleepProfile,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            BedtimeSleepChartSection(
+                                breakdown = bedtimeSleepBreakdown,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
-                }
 
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        StatsSectionHeader("Summary")
+                        MetricCard(tauMetric, Modifier.fillMaxWidth())
+                        MetricCard(peakPeriodMetric, Modifier.fillMaxWidth())
+                        MetricCard(sleepPerDayMetric, Modifier.fillMaxWidth())
+                        MetricCard(timeInBedMetric, Modifier.fillMaxWidth())
+                        MetricCard(cumulativeShiftMetric, Modifier.fillMaxWidth())
+                        MetricCard(shortSleepMetric, Modifier.fillMaxWidth())
+                        if (!isAllDataLoading) {
+                            sleepStagesSummary?.let { stages ->
+                                SleepStagesCard(stages, Modifier.fillMaxWidth())
+                            }
+                            sleepPatternSummary?.takeIf { it.hasEpisodes }?.let { pattern ->
+                                SleepEpisodesCard(pattern, Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            } else {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalPadding, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    MetricCard(
-                        Metric("Tau", "%.2f h".format(analysis.globalTau), signedMinutes(analysis.globalDailyDrift * 60.0)),
-                        Modifier.fillMaxWidth()
-                    )
-                    MetricCard(
-                        Metric("Peak period", "%.2f h".format(periodogram.peakPeriod), "Power %.2f".format(periodogram.peakPower)),
-                        Modifier.fillMaxWidth()
-                    )
-                    MetricCard(
-                        Metric(
-                            "Sleep per day",
-                            metrics.sleepHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-                            metrics.daySpan.takeIf { it > 0 }?.let { "Across $it days" } ?: "No data",
-                        ),
-                        Modifier.fillMaxWidth()
-                    )
-                    MetricCard(
-                        Metric(
-                            "Time in bed per day",
-                            metrics.timeInBedHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-                            metrics.efficiencyPercent?.let { "$it% efficiency" } ?: "No efficiency",
-                        ),
-                        Modifier.fillMaxWidth()
-                    )
-                    MetricCard(
-                        metric = Metric(
-                            "Cumulative shift",
-                            metrics.cumulativeShiftDays?.let(::signedDays) ?: "—",
-                            metrics.daySpan.takeIf { it > 0 }?.let { "Over $it days" } ?: "No data",
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (!isAllDataLoading) {
-                        sleepPatternSummary?.let { pattern ->
-                            MetricCard(splitSleepMetric(pattern), Modifier.fillMaxWidth())
-                            MetricCard(shortSleepMetric(pattern), Modifier.fillMaxWidth())
-                        }
-                        sleepStagesSummary?.let { stages ->
-                            SleepStagesCard(stages, Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("stats_screen")
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                HeaderText(
-                    scopeSummary = scopeSummary,
-                    dataScope = dataScope,
-                    showDataScopeToggle = showDataScopeToggle,
-                    allAvailableEnabled = providerAvailable,
-                    statusMessage = statusMessage,
-                    onDataScopeChange = ::selectDataScope,
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    if (showAllDataStats && records.isNotEmpty()) {
-                        PeriodogramRangeControl(
-                            selection = settings.periodogramRange,
-                            bounds = periodogramBounds,
-                            useIsoDateTime = settings.useIsoDateTime,
-                            onSelectionChange = {
-                                onSettingsChange(settings.copy(periodogramRange = it))
-                            },
-                            onDraggingChange = onPagerScrollBlockedChange,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
                     if (isAllDataLoading) {
                         StatsLoadingIndicator(
                             modifier = Modifier
@@ -406,74 +393,52 @@ fun StatsScreen(
                                 .aspectRatio(1.75f),
                         )
                     }
-                }
-                if (showAllDataStats && !isAllDataLoading) {
-                    YearlyTauSection(
-                        series = yearlyTauSeries,
-                        selectedYears = selectedTauYears(yearlyTauSeries, settings.selectedTauYears),
-                        onSelectedYearsChange = {
-                            onSettingsChange(settings.copy(selectedTauYears = it))
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                MetricRow(
-                    left = Metric("Tau", "%.2f h".format(analysis.globalTau), signedMinutes(analysis.globalDailyDrift * 60.0)),
-                    right = Metric("Peak period", "%.2f h".format(periodogram.peakPeriod), "Power %.2f".format(periodogram.peakPower)),
-                )
-                MetricRow(
-                    left = Metric(
-                        "Sleep per day",
-                        metrics.sleepHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-                        metrics.daySpan.takeIf { it > 0 }?.let { "Across $it days" } ?: "No data",
-                    ),
-                    right = Metric(
-                        "Time in bed per day",
-                        metrics.timeInBedHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-                        metrics.efficiencyPercent?.let { "$it% efficiency" } ?: "No efficiency",
-                    ),
-                )
-                MetricCard(
-                    metric = Metric(
-                        "Cumulative shift",
-                        metrics.cumulativeShiftDays?.let(::signedDays) ?: "—",
-                        metrics.daySpan.takeIf { it > 0 }?.let { "Over $it days" } ?: "No data",
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!isAllDataLoading) {
-                    sleepPatternSummary?.let { pattern ->
-                        MetricRow(
-                            left = splitSleepMetric(pattern),
-                            right = shortSleepMetric(pattern),
-                        )
-                    }
-                    sleepStagesSummary?.let { stages ->
-                        SleepStagesCard(
-                            summary = stages,
+                    if (showAllDataStats && !isAllDataLoading) {
+                        YearlyTauSection(
+                            series = yearlyTauSeries,
+                            selectedYears = selectedTauYears(yearlyTauSeries, settings.selectedTauYears),
+                            onSelectedYearsChange = {
+                                onSettingsChange(settings.copy(selectedTauYears = it))
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    WeekdaySleepChartSection(
-                        breakdown = weekdaySleepBreakdown,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    MonthlySleepChartSection(
-                        breakdown = monthlySleepBreakdown,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HourlySleepProfileSection(
-                        profile = hourlySleepProfile,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    BedtimeSleepChartSection(
-                        breakdown = bedtimeSleepBreakdown,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (phaseDriftBreakdown.hasEnoughPhaseCoverage) {
-                        PhaseDriftChartSection(
-                            breakdown = phaseDriftBreakdown,
+
+                    StatsSectionHeader("Summary")
+                    MetricRow(left = tauMetric, right = peakPeriodMetric)
+                    MetricRow(left = sleepPerDayMetric, right = timeInBedMetric)
+                    MetricRow(left = cumulativeShiftMetric, right = shortSleepMetric)
+                    if (!isAllDataLoading) {
+                        sleepStagesSummary?.let { stages ->
+                            SleepStagesCard(
+                                summary = stages,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        sleepPatternSummary?.takeIf { it.hasEpisodes }?.let { pattern ->
+                            SleepEpisodesCard(
+                                summary = pattern,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        StatsSectionHeader("Sleep duration")
+                        WeekdaySleepChartSection(
+                            breakdown = weekdaySleepBreakdown,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        MonthlySleepChartSection(
+                            breakdown = monthlySleepBreakdown,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        StatsSectionHeader("Sleep timing")
+                        HourlySleepProfileSection(
+                            profile = hourlySleepProfile,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        BedtimeSleepChartSection(
+                            breakdown = bedtimeSleepBreakdown,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -483,13 +448,67 @@ fun StatsScreen(
     }
 }
 
-private fun splitSleepMetric(pattern: SleepPatternSummary): Metric = Metric(
-    label = "Split-sleep days",
-    value = "${pattern.splitSleepPercent}%",
-    detail = "${pattern.monophasicPercent}% single · ${pattern.splitSleepPercent}% 2+",
-)
+@Composable
+private fun StatsPinnedHeader(
+    scopeSummary: String,
+    dataScope: StatsDataScope,
+    showDataScopeToggle: Boolean,
+    allAvailableEnabled: Boolean,
+    statusMessage: String?,
+    showRangeControl: Boolean,
+    rangeSelection: PeriodogramRangeSelection,
+    rangeBounds: PeriodogramMonthBounds,
+    useIsoDateTime: Boolean,
+    horizontalPadding: Dp,
+    onDataScopeChange: (StatsDataScope) -> Unit,
+    onRangeSelectionChange: (PeriodogramRangeSelection) -> Unit,
+    onRangeDraggingChange: (Boolean) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 12.dp,
+                    bottom = if (showRangeControl) 4.dp else 10.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            HeaderText(
+                scopeSummary = scopeSummary,
+                dataScope = dataScope,
+                showDataScopeToggle = showDataScopeToggle,
+                allAvailableEnabled = allAvailableEnabled,
+                statusMessage = statusMessage,
+                onDataScopeChange = onDataScopeChange,
+            )
+            if (showRangeControl) {
+                PeriodogramRangeControl(
+                    selection = rangeSelection,
+                    bounds = rangeBounds,
+                    useIsoDateTime = useIsoDateTime,
+                    onSelectionChange = onRangeSelectionChange,
+                    onDraggingChange = onRangeDraggingChange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+    }
+}
 
-private fun shortSleepMetric(pattern: SleepPatternSummary): Metric {
+private fun shortSleepMetric(pattern: SleepPatternSummary?): Metric {
+    if (pattern == null) {
+        return Metric(
+            label = "Short sleep (<6h)",
+            value = "—",
+            detail = "No data",
+        )
+    }
     val detail = if (
         pattern.weekdayShortSleepPercent != null &&
         pattern.weekendShortSleepPercent != null

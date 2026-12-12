@@ -1,18 +1,16 @@
 package one.aozora.darkhour.ui.stats
 
+import one.aozora.darkhour.core.circadian.CircadianAnalysis
 import one.aozora.darkhour.core.model.SleepRecord
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private const val SHORT_SLEEP_THRESHOLD_HOURS = 6.0
-private const val MIN_CONSECUTIVE_CYCLE_HOURS = 18.0
-private const val MAX_CONSECUTIVE_CYCLE_HOURS = 32.0
 
 internal data class HourlySleepPoint(
     val hour: Int,
@@ -30,38 +28,9 @@ internal data class HourlySleepProfile(
         get() = weekdayDays > 0 || weekendDays > 0
 }
 
-internal data class PhaseDriftBucket(
-    val startHour: Int,
-    val endHour: Int,
-    val transitionCount: Int,
-    val medianDriftMinutes: Double,
-    val meanDriftMinutes: Double,
-) {
-    val label: String
-        get() = "%02d".format(startHour)
-
-    val fullLabel: String
-        get() = "%02d:00–%02d:00".format(startHour, endHour)
-
-    val hasData: Boolean
-        get() = transitionCount > 0
-}
-
-internal data class PhaseDriftBreakdown(
-    val buckets: List<PhaseDriftBucket>,
-    val overallMedianDriftMinutes: Double,
-    val totalTransitions: Int,
-) {
-    val populatedBins: Int
-        get() = buckets.count(PhaseDriftBucket::hasData)
-
-    val hasEnoughPhaseCoverage: Boolean
-        get() = populatedBins >= 4 && totalTransitions >= 14
-}
-
-internal data class PhaseDriftAxisRange(
-    val minMinutes: Double,
-    val maxMinutes: Double,
+internal data class RangedCircadianSummary(
+    val tau: Double,
+    val dailyDrift: Double,
 )
 
 internal data class SleepStagesSummary(
@@ -76,12 +45,45 @@ internal data class SleepStagesSummary(
 
 internal data class SleepPatternSummary(
     val trackedDays: Int,
-    val monophasicPercent: Int,
-    val splitSleepPercent: Int,
+    val singleSleepDays: Int,
+    val twoSleepDays: Int,
+    val threePlusSleepDays: Int,
+    val singleSleepPercent: Int,
+    val twoSleepPercent: Int,
+    val threePlusSleepPercent: Int,
     val shortSleepPercent: Int,
     val weekdayShortSleepPercent: Int?,
     val weekendShortSleepPercent: Int?,
-)
+) {
+    val hasEpisodes: Boolean
+        get() = singleSleepDays + twoSleepDays + threePlusSleepDays > 0
+}
+
+internal fun calculateRangedCircadianSummary(
+    analysis: CircadianAnalysis,
+    range: ResolvedPeriodogramMonthRange?,
+    isFullRange: Boolean,
+): RangedCircadianSummary {
+    if (isFullRange || range == null) {
+        return RangedCircadianSummary(
+            tau = analysis.globalTau,
+            dailyDrift = analysis.globalDailyDrift,
+        )
+    }
+    val observed = analysis.days.filter { day ->
+        !day.isForecast &&
+            !day.isGap &&
+            day.confidenceScore > 0.0 &&
+            YearMonth.from(day.date) in range.oldest..range.newest
+    }
+    if (observed.isEmpty()) {
+        return RangedCircadianSummary(tau = 24.0, dailyDrift = 0.0)
+    }
+    return RangedCircadianSummary(
+        tau = observed.map { it.localTau }.average(),
+        dailyDrift = observed.map { it.localDrift }.average(),
+    )
+}
 
 internal fun calculateHourlySleepProfile(records: List<SleepRecord>): HourlySleepProfile {
     if (records.isEmpty()) {
@@ -243,79 +245,6 @@ internal fun calculateBedtimeHourSleepDuration(records: List<SleepRecord>): Slee
     )
 }
 
-internal fun calculatePhaseDriftBreakdown(records: List<SleepRecord>): PhaseDriftBreakdown {
-    val primaryByDate = LinkedHashMap<LocalDate, SleepRecord>()
-    for (record in records) {
-        if (!record.isMainSleep) continue
-        val date = record.endLocalDate()
-        val existing = primaryByDate[date]
-        if (existing == null || record.minutesAsleep > existing.minutesAsleep) {
-            primaryByDate[date] = record
-        }
-    }
-
-    val ordered = primaryByDate.entries
-        .sortedBy { it.key }
-        .map { it.value }
-
-    val binDrifts = Array(8) { ArrayList<Double>() }
-    val allDrifts = ArrayList<Double>()
-    for (index in 0 until ordered.lastIndex) {
-        val first = ordered[index]
-        val second = ordered[index + 1]
-        val midFirst = first.startTime.plusMillis(first.durationMs / 2L)
-        val midSecond = second.startTime.plusMillis(second.durationMs / 2L)
-        val deltaHours = Duration.between(midFirst, midSecond).toMillis() / 3_600_000.0
-        if (deltaHours in MIN_CONSECUTIVE_CYCLE_HOURS..MAX_CONSECUTIVE_CYCLE_HOURS) {
-            val driftMinutes = (deltaHours - 24.0) * 60.0
-            val offset = first.startZoneOffset ?: first.endZoneOffset ?: ZoneOffset.UTC
-            val midpointHour = midFirst.atOffset(offset).hour
-            val binIndex = (midpointHour / 3).coerceIn(0, 7)
-            binDrifts[binIndex].add(driftMinutes)
-            allDrifts.add(driftMinutes)
-        }
-    }
-
-    val buckets = (0 until 8).map { binIndex ->
-        val values = binDrifts[binIndex]
-        val startHour = binIndex * 3
-        val endHour = startHour + 3
-        if (values.isEmpty()) {
-            PhaseDriftBucket(
-                startHour = startHour,
-                endHour = endHour,
-                transitionCount = 0,
-                medianDriftMinutes = 0.0,
-                meanDriftMinutes = 0.0,
-            )
-        } else {
-            PhaseDriftBucket(
-                startHour = startHour,
-                endHour = endHour,
-                transitionCount = values.size,
-                medianDriftMinutes = values.median(),
-                meanDriftMinutes = values.average(),
-            )
-        }
-    }
-
-    return PhaseDriftBreakdown(
-        buckets = buckets,
-        overallMedianDriftMinutes = if (allDrifts.isEmpty()) 0.0 else allDrifts.median(),
-        totalTransitions = allDrifts.size,
-    )
-}
-
-internal fun phaseDriftAxisRange(buckets: List<PhaseDriftBucket>): PhaseDriftAxisRange {
-    val values = buckets.filter(PhaseDriftBucket::hasData).map(PhaseDriftBucket::medianDriftMinutes)
-    if (values.isEmpty()) return PhaseDriftAxisRange(minMinutes = 0.0, maxMinutes = 120.0)
-    val rawMin = minOf(0.0, values.min())
-    val rawMax = maxOf(0.0, values.max())
-    val minBound = if (rawMin < 0.0) floor((rawMin - 10.0) / 30.0) * 30.0 else 0.0
-    val maxBound = if (rawMax > 0.0) (ceil((rawMax + 10.0) / 30.0) * 30.0).coerceAtLeast(60.0) else 0.0
-    return PhaseDriftAxisRange(minMinutes = minBound, maxMinutes = maxBound)
-}
-
 internal fun calculateSleepStagesSummary(records: List<SleepRecord>): SleepStagesSummary? {
     val stagedRecords = records.filter { record ->
         val stages = record.stages
@@ -357,8 +286,9 @@ internal fun calculateSleepPatternSummary(records: List<SleepRecord>): SleepPatt
     if (trackedDays.isEmpty()) return null
 
     val recordsByDate = records.groupBy(SleepRecord::endLocalDate)
-    var monophasicDays = 0
-    var splitDays = 0
+    var singleSleepDays = 0
+    var twoSleepDays = 0
+    var threePlusSleepDays = 0
     var shortDays = 0
     var weekdayCount = 0
     var weekdayShort = 0
@@ -367,9 +297,10 @@ internal fun calculateSleepPatternSummary(records: List<SleepRecord>): SleepPatt
 
     for (date in trackedDays) {
         val dayRecords = recordsByDate[date].orEmpty()
-        when {
-            dayRecords.size == 1 -> monophasicDays += 1
-            dayRecords.size >= 2 -> splitDays += 1
+        when (dayRecords.size) {
+            1 -> singleSleepDays += 1
+            2 -> twoSleepDays += 1
+            else -> if (dayRecords.size >= 3) threePlusSleepDays += 1
         }
         val asleepHours = dayRecords.sumOf { it.minutesAsleep.coerceAtLeast(0) } / 60.0
         val isShort = asleepHours < SHORT_SLEEP_THRESHOLD_HOURS
@@ -383,11 +314,24 @@ internal fun calculateSleepPatternSummary(records: List<SleepRecord>): SleepPatt
         }
     }
 
+    val episodeDays = singleSleepDays + twoSleepDays + threePlusSleepDays
+    val (singlePct, twoPct, threePlusPct) = if (episodeDays > 0) {
+        val single = (singleSleepDays * 100.0 / episodeDays).roundToInt()
+        val two = (twoSleepDays * 100.0 / episodeDays).roundToInt()
+        val threePlus = (100 - single - two).coerceAtLeast(0)
+        Triple(single, two, threePlus)
+    } else {
+        Triple(0, 0, 0)
+    }
     val total = trackedDays.size.toDouble()
     return SleepPatternSummary(
         trackedDays = trackedDays.size,
-        monophasicPercent = (monophasicDays * 100.0 / total).roundToInt(),
-        splitSleepPercent = (splitDays * 100.0 / total).roundToInt(),
+        singleSleepDays = singleSleepDays,
+        twoSleepDays = twoSleepDays,
+        threePlusSleepDays = threePlusSleepDays,
+        singleSleepPercent = singlePct,
+        twoSleepPercent = twoPct,
+        threePlusSleepPercent = threePlusPct,
         shortSleepPercent = (shortDays * 100.0 / total).roundToInt(),
         weekdayShortSleepPercent = weekdayCount.takeIf { it > 0 }
             ?.let { (weekdayShort * 100.0 / it).roundToInt() },
@@ -398,9 +342,3 @@ internal fun calculateSleepPatternSummary(records: List<SleepRecord>): SleepPatt
 
 private fun DayOfWeek.isWeekend(): Boolean =
     this == DayOfWeek.SATURDAY || this == DayOfWeek.SUNDAY
-
-private fun List<Double>.median(): Double {
-    val sorted = sorted()
-    val mid = sorted.size / 2
-    return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
-}
