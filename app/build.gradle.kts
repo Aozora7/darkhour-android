@@ -56,8 +56,8 @@ android {
         applicationId = "one.aozora.darkhour"
         minSdk = 28
         targetSdk = 37
-        versionCode = 23
-        versionName = "1.2.8"
+        versionCode = 24
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (connectedGestureTestRequested) {
