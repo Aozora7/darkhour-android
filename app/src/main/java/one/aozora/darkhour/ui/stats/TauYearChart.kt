@@ -45,6 +45,13 @@ internal fun TauYearChart(
         tauAxisRange(nonEmptySeries.flatMap { year -> year.points.map { it.tauHours } })
     }
     val seriesPath = remember { Path() }
+    val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val titlePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val dashedRefEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
     var selectedDayOfYear by remember(series) { mutableStateOf<Int?>(null) }
     val colors = DarkHourTheme.colors
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
@@ -80,7 +87,7 @@ internal fun TauYearChart(
                 },
         ) {
             if (nonEmptySeries.isEmpty()) {
-                drawCenteredText("Not enough data", labelColor)
+                drawCenteredText("Not enough data", labelColor, textPaint)
                 return@Canvas
             }
 
@@ -118,10 +125,10 @@ internal fun TauYearChart(
                 drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
             }
 
-            listOf(1 to "Jan", 92 to "Apr", 183 to "Jul", 275 to "Oct").forEach { (day, label) ->
+            TAU_MONTH_TICKS.forEach { (day, label) ->
                 val lineX = x(day)
                 drawLine(gridColor, Offset(lineX, top), Offset(lineX, bottom), 1f)
-                drawBottomLabel(label, lineX, bottom, labelColor.copy(alpha = 0.75f))
+                drawBottomLabel(label, lineX, bottom, labelColor.copy(alpha = 0.75f), textPaint)
             }
 
             if (24.0 in yMin..yMax) {
@@ -131,9 +138,9 @@ internal fun TauYearChart(
                     start = Offset(left, refY),
                     end = Offset(right, refY),
                     strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
+                    pathEffect = dashedRefEffect,
                 )
-                drawLabelAtEnd("24 h", right, refY, referenceColor)
+                drawLabelAtEnd("24 h", right, refY, referenceColor, textPaint)
             }
 
             nonEmptySeries.forEach { yearly ->
@@ -178,11 +185,13 @@ internal fun TauYearChart(
                         borderColor = tooltipBorderColor,
                         textColor = tooltipTextColor,
                         yearStops = yearStops,
+                        titlePaint = titlePaint,
+                        rowPaint = textPaint,
                     )
                 }
             }
 
-            drawAxes(yMin, yMax, left, top, bottom, labelColor)
+            drawAxes(yMin, yMax, left, top, bottom, labelColor, textPaint)
         }
     }
 }
@@ -247,6 +256,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip
     borderColor: Color,
     textColor: Color,
     yearStops: List<Color>,
+    titlePaint: Paint,
+    rowPaint: Paint,
 ) {
     drawLine(
         color = textColor.copy(alpha = 0.35f),
@@ -268,15 +279,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip
         )
     }
 
-    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColor.toArgb()
-        textSize = 11.dp.toPx()
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-    }
-    val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColor.toArgb()
-        textSize = 10.dp.toPx()
-    }
+    titlePaint.color = textColor.toArgb()
+    titlePaint.textSize = 11.dp.toPx()
+    titlePaint.textAlign = Paint.Align.LEFT
+    rowPaint.color = textColor.toArgb()
+    rowPaint.textSize = 10.dp.toPx()
+    rowPaint.textAlign = Paint.Align.LEFT
     val title = formatTauDayOfYear(dayOfYear)
     val valueLabels = values.map { value -> "%.2f h".format(value.point.tauHours) }
     val yearWidth = values.maxOf { rowPaint.measureText(it.year.toString()) }
@@ -361,12 +369,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAxes(
     top: Float,
     bottom: Float,
     color: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 10.dp.toPx()
-        textAlign = Paint.Align.RIGHT
-    }
+    paint.color = color.toArgb()
+    paint.textSize = 10.dp.toPx()
+    paint.textAlign = Paint.Align.RIGHT
     drawContext.canvas.nativeCanvas.drawText("%.1f".format(yMax), left - 8.dp.toPx(), top + 4.dp.toPx(), paint)
     drawContext.canvas.nativeCanvas.drawText("%.1f".format(yMin), left - 8.dp.toPx(), bottom, paint)
 
@@ -382,12 +389,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBottomLabel(
     x: Float,
     bottom: Float,
     color: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 10.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+    paint.color = color.toArgb()
+    paint.textSize = 10.dp.toPx()
+    paint.textAlign = Paint.Align.CENTER
     drawContext.canvas.nativeCanvas.drawText(text, x, bottom + 16.dp.toPx(), paint)
 }
 
@@ -396,23 +402,34 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabelAtEnd(
     x: Float,
     y: Float,
     color: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 9.dp.toPx()
-        textAlign = Paint.Align.RIGHT
-    }
+    paint.color = color.toArgb()
+    paint.textSize = 9.dp.toPx()
+    paint.textAlign = Paint.Align.RIGHT
     drawContext.canvas.nativeCanvas.drawText(text, x, y - 4.dp.toPx(), paint)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCenteredText(text: String, color: Color) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 14.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCenteredText(
+    text: String,
+    color: Color,
+    paint: Paint,
+) {
+    paint.color = color.toArgb()
+    paint.textSize = 14.dp.toPx()
+    paint.textAlign = Paint.Align.CENTER
     drawContext.canvas.nativeCanvas.drawText(text, size.width / 2f, size.height / 2f, paint)
 }
+
+private val TAU_MONTH_TICKS = listOf(1 to "Jan", 92 to "Apr", 183 to "Jul", 275 to "Oct")
+
+private val ASTRONOMICAL_SEASON_BANDS = listOf(
+    AstronomicalSeasonBand(1, 79),
+    AstronomicalSeasonBand(80, 172),
+    AstronomicalSeasonBand(173, 265),
+    AstronomicalSeasonBand(266, 355),
+    AstronomicalSeasonBand(356, 366),
+)
 
 internal data class AstronomicalSeasonBand(
     val startDay: Int,
@@ -442,13 +459,7 @@ internal fun tauAxisRange(values: List<Double>): TauAxisRange {
     }
 }
 
-internal fun astronomicalSeasonBands(): List<AstronomicalSeasonBand> = listOf(
-    AstronomicalSeasonBand(1, 79),
-    AstronomicalSeasonBand(80, 172),
-    AstronomicalSeasonBand(173, 265),
-    AstronomicalSeasonBand(266, 355),
-    AstronomicalSeasonBand(356, 366),
-)
+internal fun astronomicalSeasonBands(): List<AstronomicalSeasonBand> = ASTRONOMICAL_SEASON_BANDS
 
 internal fun yearGradientColor(
     year: Int,

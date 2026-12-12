@@ -42,6 +42,9 @@ fun PeriodogramChart(
     var selectedPoint by remember(result) { mutableStateOf<PeriodogramPoint?>(null) }
     val linePath = remember { Path() }
     val fillPath = remember { Path() }
+    val labelPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val dashedLineEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+    val dashedPeakEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
     val maxPower = remember(points, result.significanceThreshold) {
         maxOf(points.maxOfOrNull { it.power } ?: 0.0, result.significanceThreshold, 0.01)
     }
@@ -81,7 +84,7 @@ fun PeriodogramChart(
                 },
         ) {
             if (points.isEmpty()) {
-                drawCenteredText("Not enough data", labelColor)
+                drawCenteredText("Not enough data", labelColor, labelPaint)
                 return@Canvas
             }
 
@@ -113,10 +116,10 @@ fun PeriodogramChart(
                     start = Offset(refX, top),
                     end = Offset(refX, bottom),
                     strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                    pathEffect = dashedLineEffect,
                 )
                 if (abs(peakX - refX) >= 36.dp.toPx()) {
-                    drawTopLabel("24h", refX, top, labelColor.copy(alpha = 0.6f))
+                    drawTopLabel("24h", refX, top, labelColor.copy(alpha = 0.6f), labelPaint)
                 }
             }
 
@@ -126,9 +129,9 @@ fun PeriodogramChart(
                 start = Offset(peakX, top),
                 end = Offset(peakX, bottom),
                 strokeWidth = 1.2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                pathEffect = dashedPeakEffect,
             )
-            drawTopLabel("%.2fh".format(result.peakPeriod), peakX, top, peakColor)
+            drawTopLabel("%.2fh".format(result.peakPeriod), peakX, top, peakColor, labelPaint)
 
             // Significance threshold
             val thresholdY = y(result.significanceThreshold)
@@ -137,9 +140,9 @@ fun PeriodogramChart(
                 start = Offset(left, thresholdY),
                 end = Offset(right, thresholdY),
                 strokeWidth = 1.2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                pathEffect = dashedLineEffect,
             )
-            drawLabelAtEnd("p<0.01", right, thresholdY, thresholdColor.copy(alpha = 0.8f))
+            drawLabelAtEnd("p<0.01", right, thresholdY, thresholdColor.copy(alpha = 0.8f), labelPaint)
 
             // Main path and fill
             linePath.reset()
@@ -193,10 +196,11 @@ fun PeriodogramChart(
                     tooltipTextColor = tooltipTextColor,
                     tooltipBackgroundColor = tooltipBackgroundColor,
                     tooltipBorderColor = tooltipBorderColor,
+                    paint = labelPaint,
                 )
             }
-            
-            drawAxesDetails(minPeriod, maxPeriod, maxPower, left, right, top, bottom, labelColor)
+
+            drawAxesDetails(minPeriod, maxPeriod, maxPower, left, right, top, bottom, labelColor, labelPaint)
         }
     }
 }
@@ -292,6 +296,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawValueIndicator(
     tooltipTextColor: Color,
     tooltipBackgroundColor: Color,
     tooltipBorderColor: Color,
+    paint: Paint,
 ) {
     drawLine(
         color = seriesColor.copy(alpha = 0.55f),
@@ -303,11 +308,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawValueIndicator(
     drawCircle(seriesColor, radius = 3.dp.toPx(), center = Offset(pointX, pointY))
 
     val text = "%.2f h  Power %.3f".format(point.period, point.power)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = tooltipTextColor.toArgb()
-        textSize = 10.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+    paint.color = tooltipTextColor.toArgb()
+    paint.textSize = 10.dp.toPx()
+    paint.textAlign = Paint.Align.CENTER
     val horizontalPadding = 7.dp.toPx()
     val boxWidth = paint.measureText(text) + horizontalPadding * 2
     val boxHeight = 22.dp.toPx()
@@ -339,13 +342,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopLabel(
     text: String,
     x: Float,
     y: Float,
-    color: Color
+    color: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 10.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+    paint.color = color.toArgb()
+    paint.textSize = 10.dp.toPx()
+    paint.textAlign = Paint.Align.CENTER
     drawContext.canvas.nativeCanvas.drawText(text, x, y - 8.dp.toPx(), paint)
 }
 
@@ -353,13 +355,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabelAtEnd(
     text: String,
     x: Float,
     y: Float,
-    color: Color
+    color: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 9.dp.toPx()
-        textAlign = Paint.Align.RIGHT
-    }
+    paint.color = color.toArgb()
+    paint.textSize = 9.dp.toPx()
+    paint.textAlign = Paint.Align.RIGHT
     drawContext.canvas.nativeCanvas.drawText(text, x, y - 4.dp.toPx(), paint)
 }
 
@@ -371,13 +372,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAxesDetails(
     right: Float,
     top: Float,
     bottom: Float,
-    color: Color
+    color: Color,
+    paint: Paint,
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 10.dp.toPx()
-    }
-    
+    paint.color = color.toArgb()
+    paint.textSize = 10.dp.toPx()
+
     // Y-axis values
     paint.textAlign = Paint.Align.RIGHT
     drawContext.canvas.nativeCanvas.drawText("%.1f".format(maxPower), left - 8.dp.toPx(), top + 4.dp.toPx(), paint)
@@ -391,7 +391,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAxesDetails(
     // Axis titles
     paint.textSize = 10.dp.toPx()
     paint.color = color.copy(alpha = 0.7f).toArgb()
-    
+
     // Y Axis Title
     drawContext.canvas.nativeCanvas.save()
     drawContext.canvas.nativeCanvas.rotate(-90f, 12.dp.toPx(), (top + bottom) / 2)
@@ -402,11 +402,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAxesDetails(
     drawContext.canvas.nativeCanvas.drawText("Period (hours)", (left + right) / 2, bottom + 30.dp.toPx(), paint)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCenteredText(text: String, color: Color) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color.toArgb()
-        textSize = 14.dp.toPx()
-        textAlign = Paint.Align.CENTER
-    }
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCenteredText(
+    text: String,
+    color: Color,
+    paint: Paint,
+) {
+    paint.color = color.toArgb()
+    paint.textSize = 14.dp.toPx()
+    paint.textAlign = Paint.Align.CENTER
     drawContext.canvas.nativeCanvas.drawText(text, size.width / 2f, size.height / 2f, paint)
 }

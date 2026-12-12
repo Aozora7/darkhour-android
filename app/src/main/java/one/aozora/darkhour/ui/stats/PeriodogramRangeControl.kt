@@ -53,6 +53,8 @@ internal fun PeriodogramRangeControl(
     val activeTrackColor = MaterialTheme.colorScheme.primary
     val yearTickColor = MaterialTheme.colorScheme.onSurfaceVariant
     val valueLabelColor = MaterialTheme.colorScheme.onSurface
+    val yearPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val valuePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
 
     LaunchedEffect(dragging) {
         onDraggingChange(dragging)
@@ -119,15 +121,11 @@ internal fun PeriodogramRangeControl(
                             center = Offset(size.width, trackY),
                         )
 
-                        val yearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = yearTickColor.toArgb()
-                            textSize = 8.sp.toPx()
-                            textAlign = Paint.Align.CENTER
-                        }
-                        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = valueLabelColor.toArgb()
-                            textSize = 9.sp.toPx()
-                        }
+                        yearPaint.color = yearTickColor.toArgb()
+                        yearPaint.textSize = 8.sp.toPx()
+                        yearPaint.textAlign = Paint.Align.CENTER
+                        valuePaint.color = valueLabelColor.toArgb()
+                        valuePaint.textSize = 9.sp.toPx()
                         val valueBaseline = trackY - 7.dp.toPx()
                         val valueGap = 10.dp.toPx()
                         val leftThumbX = valueX(state.startValue)

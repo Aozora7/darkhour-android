@@ -263,6 +263,7 @@ private suspend fun PointerInputScope.detectActogramTransformGestures(
     awaitEachGesture {
         var gestureTransforming = false
         var tracker: ActogramGestureTracker? = null
+        var pendingRowHeightDp: Float? = null
 
         try {
             do {
@@ -304,7 +305,7 @@ private suspend fun PointerInputScope.detectActogramTransformGestures(
                     if (update.updatesScroll && (zoom != 1f || pan.y != 0f)) {
                         viewportState.applyTransformFrame(frame)
                         if (frame.updatesRowHeight) {
-                            onRowHeightChange(frame.rowHeightDp)
+                            pendingRowHeightDp = frame.rowHeightDp
                         }
                     }
                     event.changes.forEach { it.consume() }
@@ -315,6 +316,7 @@ private suspend fun PointerInputScope.detectActogramTransformGestures(
             } while (event.changes.any { it.pressed })
         } finally {
             if (gestureTransforming) {
+                pendingRowHeightDp?.let(onRowHeightChange)
                 onTransformingChange(false)
                 viewportState.endTransform(currentMaxScrollOffsetPx())
             }
