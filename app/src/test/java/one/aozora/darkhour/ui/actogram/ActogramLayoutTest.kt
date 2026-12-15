@@ -158,6 +158,93 @@ class ActogramLayoutTest {
     }
 
     @Test
+    fun selectedBlocksCrossingMidnightInDoublePlotMergeIntoSingleHighlightSpan() {
+        val date = LocalDate.parse("2026-12-11")
+        val crossing = record(
+            date = date,
+            startHour = 23.0 + 46.0 / 60.0,
+            durationHours = 10.0 + 22.0 / 60.0,
+        )
+        val layout = ActogramLayoutEngine.build(
+            records = listOf(crossing),
+            circadianDays = listOf(circadian(date, crossing, 22.5, 6.5)),
+            scheduleEntries = listOf(
+                schedule(
+                    start = LocalTime.of(23, 0),
+                    end = LocalTime.of(2, 0),
+                    days = setOf(date.dayOfWeek),
+                ),
+            ),
+            minimumRows = 2,
+        )
+        val firstRow = layout.rows.first { it.date == date }
+        val secondRow = layout.rows.first { it.date == date.plusDays(1) }
+
+        val sleepSelection = firstRow.sleeps.single().selection
+        val sleepCrossingSpans = resolveSelectedBlockSpans(
+            leftBlocks = firstRow.sleeps,
+            rightBlocks = secondRow.sleeps,
+            rowHours = layout.rowHours,
+            isSelected = { it.selection == sleepSelection },
+            startHourOf = { it.startHour },
+            endHourOf = { it.endHour },
+        )
+        assertEquals(1, sleepCrossingSpans.size)
+        assertEquals(23.0 + 46.0 / 60.0, sleepCrossingSpans.single().startHour, 0.001)
+        assertEquals(24.0 + 10.0 + 8.0 / 60.0, sleepCrossingSpans.single().endHour, 0.001)
+
+        val sleepLeftOnlySpans = resolveSelectedBlockSpans(
+            leftBlocks = secondRow.sleeps,
+            rightBlocks = emptyList(),
+            rowHours = layout.rowHours,
+            isSelected = { it.selection == sleepSelection },
+            startHourOf = { it.startHour },
+            endHourOf = { it.endHour },
+        )
+        assertEquals(1, sleepLeftOnlySpans.size)
+        assertEquals(0.0, sleepLeftOnlySpans.single().startHour, 0.001)
+        assertEquals(10.0 + 8.0 / 60.0, sleepLeftOnlySpans.single().endHour, 0.001)
+
+        val sleepRightOnlySpans = resolveSelectedBlockSpans(
+            leftBlocks = emptyList(),
+            rightBlocks = firstRow.sleeps,
+            rowHours = layout.rowHours,
+            isSelected = { it.selection == sleepSelection },
+            startHourOf = { it.startHour },
+            endHourOf = { it.endHour },
+        )
+        assertEquals(1, sleepRightOnlySpans.size)
+        assertEquals(24.0 + 23.0 + 46.0 / 60.0, sleepRightOnlySpans.single().startHour, 0.001)
+        assertEquals(48.0, sleepRightOnlySpans.single().endHour, 0.001)
+
+        val overlaySelection = firstRow.overlays.single().selection
+        val overlayCrossingSpans = resolveSelectedBlockSpans(
+            leftBlocks = firstRow.overlays,
+            rightBlocks = secondRow.overlays,
+            rowHours = layout.rowHours,
+            isSelected = { !it.isGap && it.endHour > it.startHour && it.selection == overlaySelection },
+            startHourOf = { it.startHour },
+            endHourOf = { it.endHour },
+        )
+        assertEquals(1, overlayCrossingSpans.size)
+        assertEquals(22.5, overlayCrossingSpans.single().startHour, 0.001)
+        assertEquals(30.5, overlayCrossingSpans.single().endHour, 0.001)
+
+        val scheduleSelection = firstRow.schedules.single().selection
+        val scheduleCrossingSpans = resolveSelectedBlockSpans(
+            leftBlocks = firstRow.schedules,
+            rightBlocks = secondRow.schedules,
+            rowHours = layout.rowHours,
+            isSelected = { it.selection == scheduleSelection },
+            startHourOf = { it.startHour },
+            endHourOf = { it.endHour },
+        )
+        assertEquals(1, scheduleCrossingSpans.size)
+        assertEquals(23.0, scheduleCrossingSpans.single().startHour, 0.001)
+        assertEquals(26.0, scheduleCrossingSpans.single().endHour, 0.001)
+    }
+
+    @Test
     fun detailedStagesAreClippedWithSession() {
         val date = LocalDate.parse("2026-06-15")
         val base = date.atStartOfDay().toInstant(offset)

@@ -154,24 +154,59 @@ internal fun DrawScope.drawActogram(
                 )
             }
 
+            val nextRow = if (options.doublePlot) {
+                displayRow.doublePlotNextDataRowOrNull(
+                    rows = displayedRows,
+                    index = index,
+                    order = options.order,
+                )
+            } else {
+                null
+            }
+            val fullRowHighlightTop = top + 1.dp.toPx()
+            val fullRowHighlightHeight = (rowHeight - 2.dp.toPx()).coerceAtLeast(1f)
+
             if (options.showSchedule) {
+                val nextRowSchedules = nextRow?.schedules.orEmpty()
                 row.schedules.forEach { schedule ->
-                    drawSchedule(schedule, 0.0, labelWidth, hourWidth, top, rowHeight, selection, colors)
+                    drawSchedule(
+                        schedule = schedule,
+                        shift = 0.0,
+                        left = labelWidth,
+                        hourWidth = hourWidth,
+                        rowTop = top,
+                        rowHeight = rowHeight,
+                        isSelected = schedule.selection == selection,
+                        colors = colors,
+                    )
                 }
-                if (options.doublePlot) {
-                    displayRow.doublePlotNextDataRowOrNull(
-                        rows = displayedRows,
-                        index = index,
-                        order = options.order,
-                    )?.schedules?.forEach { schedule ->
-                        drawSchedule(
-                            schedule = schedule,
-                            shift = layout.rowHours,
+                nextRowSchedules.forEach { schedule ->
+                    drawSchedule(
+                        schedule = schedule,
+                        shift = layout.rowHours,
+                        left = labelWidth,
+                        hourWidth = hourWidth,
+                        rowTop = top,
+                        rowHeight = rowHeight,
+                        isSelected = schedule.selection == selection,
+                        colors = colors,
+                    )
+                }
+                if (selection is ActogramSelection.Schedule) {
+                    resolveSelectedBlockSpans(
+                        leftBlocks = row.schedules,
+                        rightBlocks = nextRowSchedules,
+                        rowHours = layout.rowHours,
+                        isSelected = { it.selection == selection },
+                        startHourOf = { it.startHour },
+                        endHourOf = { it.endHour },
+                    ).forEach { span ->
+                        drawSelectedBlockHighlight(
+                            span = span,
                             left = labelWidth,
                             hourWidth = hourWidth,
-                            rowTop = top,
-                            rowHeight = rowHeight,
-                            selection = selection,
+                            top = fullRowHighlightTop,
+                            height = fullRowHighlightHeight,
                             colors = colors,
                         )
                     }
@@ -179,57 +214,95 @@ internal fun DrawScope.drawActogram(
             }
 
             if (options.showCircadianOverlay) {
+                val nextRowOverlays = nextRow?.overlays.orEmpty()
                 row.overlays.forEach { overlay ->
-                    drawOverlay(overlay, 0.0, labelWidth, hourWidth, top, rowHeight, selection, colors)
+                    drawOverlay(
+                        overlay = overlay,
+                        shift = 0.0,
+                        left = labelWidth,
+                        hourWidth = hourWidth,
+                        top = top,
+                        height = rowHeight,
+                        isSelected = overlay.selection == selection,
+                        colors = colors,
+                    )
                 }
-                if (options.doublePlot) {
-                    displayRow.doublePlotNextDataRowOrNull(
-                        rows = displayedRows,
-                        index = index,
-                        order = options.order,
-                    )?.overlays?.forEach { overlay ->
-                        drawOverlay(
-                            overlay = overlay,
-                            shift = layout.rowHours,
+                nextRowOverlays.forEach { overlay ->
+                    drawOverlay(
+                        overlay = overlay,
+                        shift = layout.rowHours,
+                        left = labelWidth,
+                        hourWidth = hourWidth,
+                        top = top,
+                        height = rowHeight,
+                        isSelected = overlay.selection == selection,
+                        colors = colors,
+                    )
+                }
+                if (selection is ActogramSelection.Circadian) {
+                    resolveSelectedBlockSpans(
+                        leftBlocks = row.overlays,
+                        rightBlocks = nextRowOverlays,
+                        rowHours = layout.rowHours,
+                        isSelected = { !it.isGap && it.endHour > it.startHour && it.selection == selection },
+                        startHourOf = { it.startHour },
+                        endHourOf = { it.endHour },
+                    ).forEach { span ->
+                        drawSelectedBlockHighlight(
+                            span = span,
                             left = labelWidth,
                             hourWidth = hourWidth,
-                            top = top,
-                            height = rowHeight,
-                            selection = selection,
+                            top = fullRowHighlightTop,
+                            height = fullRowHighlightHeight,
                             colors = colors,
                         )
                     }
                 }
             }
 
+            val sleepTop = centerY - blockHeight / 2f
+            val nextRowSleeps = nextRow?.sleeps.orEmpty()
             row.sleeps.forEach { sleep ->
                 drawSleep(
                     sleep = sleep,
                     shift = 0.0,
                     left = labelWidth,
                     hourWidth = hourWidth,
-                    top = centerY - blockHeight / 2f,
+                    top = sleepTop,
                     height = blockHeight,
                     colorMode = options.colorMode,
-                    selection = selection,
+                    isSelected = sleep.selection == selection,
                     colors = colors,
                 )
             }
-            if (options.doublePlot) {
-                displayRow.doublePlotNextDataRowOrNull(
-                    rows = displayedRows,
-                    index = index,
-                    order = options.order,
-                )?.sleeps?.forEach { sleep ->
-                    drawSleep(
-                        sleep = sleep,
-                        shift = layout.rowHours,
+            nextRowSleeps.forEach { sleep ->
+                drawSleep(
+                    sleep = sleep,
+                    shift = layout.rowHours,
+                    left = labelWidth,
+                    hourWidth = hourWidth,
+                    top = sleepTop,
+                    height = blockHeight,
+                    colorMode = options.colorMode,
+                    isSelected = sleep.selection == selection,
+                    colors = colors,
+                )
+            }
+            if (selection is ActogramSelection.Sleep) {
+                resolveSelectedBlockSpans(
+                    leftBlocks = row.sleeps,
+                    rightBlocks = nextRowSleeps,
+                    rowHours = layout.rowHours,
+                    isSelected = { it.selection == selection },
+                    startHourOf = { it.startHour },
+                    endHourOf = { it.endHour },
+                ).forEach { span ->
+                    drawSelectedBlockHighlight(
+                        span = span,
                         left = labelWidth,
                         hourWidth = hourWidth,
-                        top = centerY - blockHeight / 2f,
+                        top = sleepTop,
                         height = blockHeight,
-                        colorMode = options.colorMode,
-                        selection = selection,
                         colors = colors,
                     )
                 }
@@ -282,32 +355,20 @@ private fun DrawScope.drawSchedule(
     hourWidth: Float,
     rowTop: Float,
     rowHeight: Float,
-    selection: ActogramSelection?,
+    isSelected: Boolean,
     colors: DarkHourColors,
 ) {
     val startX = left + ((schedule.startHour + shift) * hourWidth).toFloat()
     val endX = left + ((schedule.endHour + shift) * hourWidth).toFloat()
     if (endX <= left || startX >= size.width) return
-    val selected = schedule.selection == selection
     val color = Color(schedule.color)
     drawRect(
         color = color.copy(
-            alpha = if (selected) colors.actogramScheduleSelectedAlpha else colors.actogramScheduleAlpha,
+            alpha = if (isSelected) colors.actogramScheduleSelectedAlpha else colors.actogramScheduleAlpha,
         ),
         topLeft = Offset(startX, rowTop),
         size = Size((endX - startX).coerceAtLeast(1f), rowHeight),
     )
-    if (selected) {
-        drawRect(
-            color = colors.chartSelection,
-            topLeft = Offset(startX, rowTop + 1.dp.toPx()),
-            size = Size(
-                (endX - startX).coerceAtLeast(1f),
-                (rowHeight - 2.dp.toPx()).coerceAtLeast(1f),
-            ),
-            style = Stroke(width = 2.dp.toPx()),
-        )
-    }
 }
 
 private fun DrawScope.drawOverlay(
@@ -317,7 +378,7 @@ private fun DrawScope.drawOverlay(
     hourWidth: Float,
     top: Float,
     height: Float,
-    selection: ActogramSelection?,
+    isSelected: Boolean,
     colors: DarkHourColors,
 ) {
     if (overlay == null || overlay.isGap) return
@@ -331,27 +392,15 @@ private fun DrawScope.drawOverlay(
     }
     val confidenceAlpha =
         (overlay.confidence.coerceIn(0.0, 1.0) * colors.actogramOverlayConfidenceAlphaScale).toFloat()
-    val selected = overlay.selection == selection
     drawRect(
         color = if (overlay.isForecast) {
-            colors.circadianForecast.copy(alpha = baseAlpha + confidenceAlpha + if (selected) 0.18f else 0f)
+            colors.circadianForecast.copy(alpha = baseAlpha + confidenceAlpha + if (isSelected) 0.18f else 0f)
         } else {
-            colors.circadianObserved.copy(alpha = baseAlpha + confidenceAlpha + if (selected) 0.18f else 0f)
+            colors.circadianObserved.copy(alpha = baseAlpha + confidenceAlpha + if (isSelected) 0.18f else 0f)
         },
         topLeft = Offset(startX, top),
         size = Size((endX - startX).coerceAtLeast(1f), height),
     )
-    if (selected) {
-        drawRect(
-            color = colors.chartSelection,
-            topLeft = Offset(startX, top + 1.dp.toPx()),
-            size = Size(
-                (endX - startX).coerceAtLeast(1f),
-                (height - 2.dp.toPx()).coerceAtLeast(1f),
-            ),
-            style = Stroke(width = 2.dp.toPx()),
-        )
-    }
 }
 
 private fun DrawScope.drawStagesLegend(
@@ -440,6 +489,48 @@ private fun DrawScope.drawLegendItems(
     }
 }
 
+internal data class SelectedBlockSpan(
+    val startHour: Double,
+    val endHour: Double,
+)
+
+private const val BOUNDARY_MERGE_EPSILON_HOURS = 1e-4
+
+internal inline fun <T> resolveSelectedBlockSpans(
+    leftBlocks: List<T>,
+    rightBlocks: List<T>,
+    rowHours: Double,
+    isSelected: (T) -> Boolean,
+    startHourOf: (T) -> Double,
+    endHourOf: (T) -> Double,
+): List<SelectedBlockSpan> {
+    val rawSpans = buildList {
+        leftBlocks.forEach { block ->
+            if (isSelected(block)) {
+                add(SelectedBlockSpan(startHourOf(block), endHourOf(block)))
+            }
+        }
+        rightBlocks.forEach { block ->
+            if (isSelected(block)) {
+                add(SelectedBlockSpan(startHourOf(block) + rowHours, endHourOf(block) + rowHours))
+            }
+        }
+    }
+    if (rawSpans.isEmpty()) return emptyList()
+
+    val sorted = if (rawSpans.size > 1) rawSpans.sortedBy { it.startHour } else rawSpans
+    val merged = ArrayList<SelectedBlockSpan>(sorted.size)
+    sorted.forEach { span ->
+        val previous = merged.lastOrNull()
+        if (previous != null && span.startHour <= previous.endHour + BOUNDARY_MERGE_EPSILON_HOURS) {
+            merged[merged.lastIndex] = previous.copy(endHour = maxOf(previous.endHour, span.endHour))
+        } else {
+            merged += span
+        }
+    }
+    return merged
+}
+
 private fun DrawScope.drawSleep(
     sleep: ActogramSleepBlock,
     shift: Double,
@@ -448,7 +539,7 @@ private fun DrawScope.drawSleep(
     top: Float,
     height: Float,
     colorMode: ActogramColorMode,
-    selection: ActogramSelection?,
+    isSelected: Boolean,
     colors: DarkHourColors,
 ) {
     val startX = left + ((sleep.startHour + shift) * hourWidth).toFloat()
@@ -478,12 +569,33 @@ private fun DrawScope.drawSleep(
         }
     }
 
-    val selected = sleep.selection == selection
+    if (!isSelected) {
+        drawRect(
+            color = colors.sleepOutline,
+            topLeft = Offset(startX, top),
+            size = Size((endX - startX).coerceAtLeast(1f), height),
+            style = Stroke(width = 0.7f.dp.toPx()),
+        )
+    }
+}
+
+private fun DrawScope.drawSelectedBlockHighlight(
+    span: SelectedBlockSpan,
+    left: Float,
+    hourWidth: Float,
+    top: Float,
+    height: Float,
+    colors: DarkHourColors,
+) {
+    val startX = left + (span.startHour * hourWidth).toFloat()
+    val endX = left + (span.endHour * hourWidth).toFloat()
+    if (endX <= left || startX >= size.width) return
+
     drawRect(
-        color = if (selected) colors.chartSelection else colors.sleepOutline,
+        color = colors.chartSelection,
         topLeft = Offset(startX, top),
         size = Size((endX - startX).coerceAtLeast(1f), height),
-        style = Stroke(width = (if (selected) 2f else 0.7f).dp.toPx()),
+        style = Stroke(width = 2f.dp.toPx()),
     )
 }
 
