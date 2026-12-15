@@ -149,10 +149,6 @@ object ActogramLayoutEngine {
                 record.endTime.atOffset(endOffset).toLocalDate(),
             )
         }
-        val offsetByDate = records
-            .groupBy { it.dateOfSleep }
-            .mapValues { (_, values) -> values.firstNotNullOfOrNull { it.startZoneOffset } }
-        val fallbackOffset = records.firstNotNullOfOrNull { it.startZoneOffset } ?: ZoneOffset.UTC
         val circadianDates = circadianDays.flatMap { day ->
             if (day.isGap) {
                 listOf(day.date)
@@ -166,13 +162,15 @@ object ActogramLayoutEngine {
         val naturalFirstDate = allDates.minOrNull() ?: lastDate
         val paddedFirstDate = lastDate.minusDays((minimumRows - 1).toLong())
         val firstDate = minOf(naturalFirstDate, paddedFirstDate)
+        val dates = generateSequence(firstDate) { current ->
+            if (current < lastDate) current.plusDays(1) else null
+        }.toList()
+        val offsetByDate = resolveCalendarRowOffsets(records, dates)
         val recordsByDate = records.toCalendarRecordCandidates()
         val circadianByDate = circadianDays.toCalendarCircadianCandidates()
 
-        val rows = generateSequence(firstDate) { current ->
-            if (current < lastDate) current.plusDays(1) else null
-        }.map { date ->
-            val offset = offsetByDate[date] ?: fallbackOffset
+        val rows = dates.map { date ->
+            val offset = offsetByDate.getValue(date)
             val rowStart = date.atStartOfDay().toInstant(offset)
             val rowEnd = date.plusDays(1).atStartOfDay().toInstant(offset)
             val sleeps = recordsByDate[date].orEmpty().mapNotNull { record ->
@@ -194,14 +192,59 @@ object ActogramLayoutEngine {
                 overlays = overlays,
                 schedules = scheduleEntries.toScheduleBlocks(rowStart, rowEnd, offset),
             )
-        }.toList()
+        }
 
         return ActogramLayout(
             rows = rows,
             rowHours = 24.0,
             hasRealData = records.isNotEmpty(),
-            zoneOffset = fallbackOffset,
+            zoneOffset = rows.lastOrNull()?.zoneOffset ?: ZoneOffset.UTC,
         )
+    }
+
+    private fun resolveCalendarRowOffsets(
+        records: List<SleepRecord>,
+        dates: List<LocalDate>,
+    ): Map<LocalDate, ZoneOffset> {
+        if (dates.isEmpty()) return emptyMap()
+
+        val sortedRecords = records.sortedBy { it.startTime }
+        val knownOffsets = mutableMapOf<LocalDate, ZoneOffset>()
+
+        sortedRecords.forEach { record ->
+            val startOffset = record.startZoneOffset ?: return@forEach
+            val startDate = record.startTime.atOffset(startOffset).toLocalDate()
+            knownOffsets.putIfAbsent(startDate, startOffset)
+        }
+        sortedRecords.forEach { record ->
+            val endOffset = record.endZoneOffset ?: record.startZoneOffset ?: return@forEach
+            val endDate = record.endTime.atOffset(endOffset).toLocalDate()
+            knownOffsets.putIfAbsent(endDate, endOffset)
+        }
+        sortedRecords.forEach { record ->
+            val startOffset = record.startZoneOffset ?: return@forEach
+            knownOffsets.putIfAbsent(record.dateOfSleep, startOffset)
+            val endOffset = record.endZoneOffset ?: startOffset
+            val startDate = record.startTime.atOffset(startOffset).toLocalDate()
+            val endDate = record.endTime.atOffset(endOffset).toLocalDate()
+            var current = startDate.plusDays(1)
+            while (current < endDate) {
+                knownOffsets.putIfAbsent(current, startOffset)
+                current = current.plusDays(1)
+            }
+        }
+
+        val earliestKnownOffset = knownOffsets.minByOrNull { it.key }?.value ?: ZoneOffset.UTC
+        val resolved = LinkedHashMap<LocalDate, ZoneOffset>(dates.size)
+        var currentOffset = earliestKnownOffset
+        dates.forEach { date ->
+            val known = knownOffsets[date]
+            if (known != null) {
+                currentOffset = known
+            }
+            resolved[date] = currentOffset
+        }
+        return resolved
     }
 
     private fun buildFixedDurationRows(

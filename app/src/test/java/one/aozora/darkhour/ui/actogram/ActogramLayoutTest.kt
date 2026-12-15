@@ -92,6 +92,72 @@ class ActogramLayoutTest {
     }
 
     @Test
+    fun sleepCrossingMidnightRemainsContinuousAfterEarlierDstOffsetChange() {
+        val summerDate = LocalDate.parse("2026-09-01")
+        val winterDate = LocalDate.parse("2026-12-11")
+        val nextWinterDate = winterDate.plusDays(1)
+        val summerOffset = ZoneOffset.ofHours(3)
+        val winterOffset = ZoneOffset.ofHours(2)
+        val crossing = record(
+            date = winterDate,
+            startHour = 23.0 + 46.0 / 60.0,
+            durationHours = 10.0 + 22.0 / 60.0,
+            zoneOffset = winterOffset,
+        )
+        val layout = ActogramLayoutEngine.build(
+            records = listOf(
+                record(summerDate, 1.0, 7.0, summerOffset),
+                crossing,
+            ),
+            minimumRows = 2,
+        )
+
+        val firstRow = layout.rows.first { it.date == winterDate }
+        val secondRow = layout.rows.first { it.date == nextWinterDate }
+        val firstBlock = firstRow.sleeps.single()
+        val secondBlock = secondRow.sleeps.single()
+
+        assertEquals(winterOffset, firstRow.zoneOffset)
+        assertEquals(winterOffset, secondRow.zoneOffset)
+        assertEquals(23.0 + 46.0 / 60.0, firstBlock.startHour, 0.001)
+        assertEquals(24.0, firstBlock.endHour, 0.001)
+        assertEquals(0.0, secondBlock.startHour, 0.001)
+        assertEquals(10.0 + 8.0 / 60.0, secondBlock.endHour, 0.001)
+    }
+
+    @Test
+    fun calendarRowOffsetsCarryForwardAcrossGapAndForecastDaysAndBackfillPadding() {
+        val summerDate = LocalDate.parse("2026-09-03")
+        val winterDate = LocalDate.parse("2026-12-10")
+        val forecastDate = LocalDate.parse("2026-12-13")
+        val summerOffset = ZoneOffset.ofHours(3)
+        val winterOffset = ZoneOffset.ofHours(2)
+
+        val winterRecord = record(winterDate, 1.0, 7.0, winterOffset)
+        val layout = ActogramLayoutEngine.build(
+            records = listOf(
+                record(summerDate, 1.0, 7.0, summerOffset),
+                winterRecord,
+            ),
+            circadianDays = listOf(
+                circadian(forecastDate, winterRecord, 2.0, 10.0).copy(isForecast = true),
+            ),
+            minimumRows = 110,
+        )
+
+        val paddingRow = layout.rows.first { it.date == summerDate.minusDays(1) }
+        val summerGapRow = layout.rows.first { it.date == summerDate.plusDays(1) }
+        val winterGapRow = layout.rows.first { it.date == winterDate.plusDays(1) }
+        val forecastRow = layout.rows.first { it.date == forecastDate }
+
+        assertEquals(summerOffset, paddingRow.zoneOffset)
+        assertEquals(summerOffset, summerGapRow.zoneOffset)
+        assertEquals(winterOffset, winterGapRow.zoneOffset)
+        assertEquals(winterOffset, forecastRow.zoneOffset)
+        assertEquals(winterOffset, layout.zoneOffset)
+    }
+
+    @Test
     fun detailedStagesAreClippedWithSession() {
         val date = LocalDate.parse("2026-06-15")
         val base = date.atStartOfDay().toInstant(offset)
