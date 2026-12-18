@@ -1,6 +1,7 @@
 # Changelog
 
 All notable user-facing changes to Dark Hour Android are documented in this file.
+Keep each release section at most 500 characters so it fits Google Play's "What's new" limit.
 
 ## 1.4.1
 

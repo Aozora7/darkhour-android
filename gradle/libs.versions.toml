@@ -11,6 +11,8 @@ composeBom = "2026.12.00"
 healthConnect = "1.1.0"
 gson = "2.15.0"
 commonsCsv = "1.14.1"
+androidPublisher = "v3-rev20261117-2.9.2"
+googleAuth = "1.60.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -32,6 +34,9 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 androidx-health-connect-client = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 commons-csv = { group = "org.apache.commons", name = "commons-csv", version.ref = "commonsCsv" }
+android-gradle-api = { group = "com.android.tools.build", name = "gradle-api", version.ref = "agp" }
+google-androidpublisher = { group = "com.google.apis", name = "google-api-services-androidpublisher", version.ref = "androidPublisher" }
+google-auth-oauth2 = { group = "com.google.auth", name = "google-auth-library-oauth2-http", version.ref = "googleAuth" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

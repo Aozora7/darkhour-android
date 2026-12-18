@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    id("darkhour.play-publish")
 }
 
 val connectedGestureTestRequested = gradle.startParameter.taskNames.any {
