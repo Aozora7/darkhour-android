@@ -156,8 +156,7 @@ object ActogramLayoutEngine {
                 day.coveredCalendarDates()
             }
         }
-        val scheduleDates = scheduleEntries.mapNotNull { it.date }
-        val allDates = recordDates + circadianDates + scheduleDates
+        val allDates = recordDates + circadianDates
         val lastDate = allDates.maxOrNull() ?: referenceDate
         val naturalFirstDate = allDates.minOrNull() ?: lastDate
         val paddedFirstDate = lastDate.minusDays((minimumRows - 1).toLong())
@@ -260,17 +259,13 @@ object ActogramLayoutEngine {
         val firstDate = listOfNotNull(
             records.minOfOrNull { it.startTime }?.atOffset(fallbackOffset)?.toLocalDate(),
             circadianWindows.minOfOrNull { it.start.atOffset(fallbackOffset).toLocalDate() },
-            scheduleEntries.mapNotNull { it.date }.minOrNull(),
         ).minOrNull()
             ?: referenceDate
         val origin = firstDate.atStartOfDay().toInstant(fallbackOffset)
         val rowDurationMs = (rowHours * 3_600_000.0).roundToLong()
         val lastRecordInstant = records.maxOfOrNull { it.endTime }
         val lastCircadianInstant = circadianWindows.maxOfOrNull { it.end }
-        val lastScheduleInstant = scheduleEntries.mapNotNull { entry ->
-            entry.date?.let { date -> entry.occurrenceEnd(date, fallbackOffset) }
-        }.maxOrNull()
-        val naturalEnd = listOfNotNull(lastRecordInstant, lastCircadianInstant, lastScheduleInstant).maxOrNull()
+        val naturalEnd = listOfNotNull(lastRecordInstant, lastCircadianInstant).maxOrNull()
             ?: origin.plusMillis(rowDurationMs)
         val naturalCount = ceil(
             Duration.between(origin, naturalEnd).toMillis().coerceAtLeast(1L).toDouble() / rowDurationMs,
@@ -602,8 +597,7 @@ object ActogramLayoutEngine {
         rowEnd: Instant,
         zoneOffset: ZoneOffset,
     ): ActogramScheduleBlock? {
-        if (daysOfWeek.isEmpty() && this.date != date) return null
-        if (daysOfWeek.isNotEmpty() && date.dayOfWeek !in daysOfWeek) return null
+        if (!appliesOn(date)) return null
 
         val start = occurrenceStart(date, zoneOffset)
         val end = occurrenceEnd(date, zoneOffset)

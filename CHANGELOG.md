@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Dark Hour Android are documented in this file.
 
+## 1.4.1
+
+- Added optional start/end active dates and single-date or date-range exclusions for repeating weekly schedule entries
+- Stopped schedule entries from expanding which dates render on the actogram
+- Fixed actogram time-zone and daylight-saving offset alignment across calendar rows, including gap and forecast days
+- Merged selection highlights for entries crossing the double-plot midnight boundary into a single continuous span
+
 ## 1.4.0
 
 - Pinned the date range slider at the top of Stats so all metrics and charts update live as you adjust it

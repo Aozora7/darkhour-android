@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
+import one.aozora.darkhour.ui.schedule.ScheduleDateRange
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
+import one.aozora.darkhour.ui.schedule.normalizeScheduleExclusions
 import one.aozora.darkhour.ui.settings.AppSettings
 import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
 import java.time.DayOfWeek
@@ -190,36 +192,91 @@ private fun SharedPreferences.readHealthDataRange(): HealthDataRange =
         else -> HealthDataRange.DEFAULT_PERIOD
     }
 
-private fun ScheduleEntry.serialize(): String = listOf(
-    id.toString(),
-    label.encodeScheduleField(),
-    startTime.toString(),
-    endTime.toString(),
-    daysOfWeek.map { it.value }.sorted().joinToString(","),
-    date?.toString().orEmpty(),
-    color.toString(16),
-    enabled.toString(),
-).joinToString("|")
+internal fun ScheduleEntry.serialize(): String {
+    val base = listOf(
+        id.toString(),
+        label.encodeScheduleField(),
+        startTime.toString(),
+        endTime.toString(),
+        daysOfWeek.map { it.value }.sorted().joinToString(","),
+        date?.toString().orEmpty(),
+        color.toString(16),
+        enabled.toString(),
+    )
+    val fields = if (hasDateConstraints) {
+        base + listOf(
+            startDate?.toString().orEmpty(),
+            endDate?.toString().orEmpty(),
+            normalizeScheduleExclusions(exclusions).joinToString(",") { range ->
+                if (range.isSingleDate) range.start.toString() else "${range.start}..${range.end}"
+            },
+        )
+    } else {
+        base
+    }
+    return fields.joinToString("|")
+}
 
-private fun String.deserializeScheduleEntry(): ScheduleEntry? {
+internal fun String.deserializeScheduleEntry(): ScheduleEntry? {
     val parts = split("|")
-    if (parts.size != 8) return null
+    if (parts.size != 8 && parts.size != 11) return null
     return runCatching {
+        val daysOfWeek = parts[4]
+            .split(",")
+            .filter { it.isNotBlank() }
+            .map { DayOfWeek.of(it.toInt()) }
+            .toSet()
+        val isWeekly = daysOfWeek.isNotEmpty()
+        val startDate = if (parts.size == 11) {
+            parts[8].takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+        } else {
+            null
+        }
+        val endDate = if (parts.size == 11) {
+            parts[9].takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+        } else {
+            null
+        }
+        val exclusions = if (parts.size == 11) {
+            parts[10].deserializeScheduleExclusions()
+        } else {
+            emptyList()
+        }
         ScheduleEntry(
             id = parts[0].toLong(),
             label = parts[1].decodeScheduleField(),
             startTime = LocalTime.parse(parts[2]),
             endTime = LocalTime.parse(parts[3]),
-            daysOfWeek = parts[4]
-                .split(",")
-                .filter { it.isNotBlank() }
-                .map { DayOfWeek.of(it.toInt()) }
-                .toSet(),
+            daysOfWeek = daysOfWeek,
             date = parts[5].takeIf { it.isNotBlank() }?.let(LocalDate::parse),
             color = parts[6].toLong(16),
             enabled = parts[7].toBooleanStrictOrNull() ?: true,
+            startDate = if (isWeekly) startDate else null,
+            endDate = if (isWeekly) endDate else null,
+            exclusions = if (isWeekly) exclusions else emptyList(),
         )
-    }.getOrNull()?.takeIf { it.daysOfWeek.isNotEmpty() xor (it.date != null) }
+    }.getOrNull()?.takeIf { entry ->
+        (entry.daysOfWeek.isNotEmpty() xor (entry.date != null)) &&
+            (entry.startDate == null || entry.endDate == null || !entry.endDate.isBefore(entry.startDate))
+    }
+}
+
+private fun String.deserializeScheduleExclusions(): List<ScheduleDateRange> {
+    if (isBlank()) return emptyList()
+    val ranges = split(",").map { token ->
+        require(token.isNotBlank()) { "Blank exclusion token" }
+        if (".." in token) {
+            val bounds = token.split("..")
+            require(bounds.size == 2) { "Invalid exclusion range: $token" }
+            ScheduleDateRange(
+                start = LocalDate.parse(bounds[0]),
+                end = LocalDate.parse(bounds[1]),
+            )
+        } else {
+            ScheduleDateRange(LocalDate.parse(token))
+        }
+    }
+    return normalizeScheduleExclusions(ranges)
 }
 
 private fun String.encodeScheduleField(): String =

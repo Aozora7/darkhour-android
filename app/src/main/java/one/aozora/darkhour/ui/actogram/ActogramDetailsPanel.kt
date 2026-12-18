@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.data.SleepRecordingMethod
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
+import one.aozora.darkhour.ui.schedule.dateConstraintsLabel
 import one.aozora.darkhour.ui.theme.DarkHourColors
 import one.aozora.darkhour.ui.theme.DarkHourIcons
 import one.aozora.darkhour.ui.theme.DarkHourTheme
@@ -405,6 +406,13 @@ private fun ScheduleDetails(
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                 )
+                selection.entry.dateConstraintsLabel(Locale.getDefault(), useIsoDateTime)?.let { summary ->
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     if (selection.entry.enabled) "Enabled" else "Disabled",
                     style = MaterialTheme.typography.labelMedium,

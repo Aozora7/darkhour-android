@@ -27,6 +27,39 @@ internal fun formatScheduleDate(
     date.format(scheduleDateFormatter(locale))
 }
 
+internal fun formatScheduleDateRange(
+    range: ScheduleDateRange,
+    locale: Locale,
+    useIsoDateTime: Boolean = false,
+): String = if (range.isSingleDate) {
+    formatScheduleDate(range.start, locale, useIsoDateTime)
+} else {
+    "${formatScheduleDate(range.start, locale, useIsoDateTime)} – ${formatScheduleDate(range.end, locale, useIsoDateTime)}"
+}
+
+internal fun ScheduleEntry.dateConstraintsLabel(
+    locale: Locale,
+    useIsoDateTime: Boolean = false,
+): String? {
+    if (!hasDateConstraints) return null
+    val boundsPart = when {
+        startDate != null && endDate != null -> if (startDate == endDate) {
+            "On ${formatScheduleDate(startDate, locale, useIsoDateTime)}"
+        } else {
+            "${formatScheduleDate(startDate, locale, useIsoDateTime)} – ${formatScheduleDate(endDate, locale, useIsoDateTime)}"
+        }
+        startDate != null -> "From ${formatScheduleDate(startDate, locale, useIsoDateTime)}"
+        endDate != null -> "Until ${formatScheduleDate(endDate, locale, useIsoDateTime)}"
+        else -> null
+    }
+    val exclusionsPart = when (exclusions.size) {
+        0 -> null
+        1 -> "Except ${formatScheduleDateRange(exclusions.single(), locale, useIsoDateTime)}"
+        else -> "${exclusions.size} exclusions"
+    }
+    return listOfNotNull(boundsPart, exclusionsPart).joinToString(" · ")
+}
+
 internal fun formatScheduleTime(time: LocalTime, use24HourTime: Boolean): String =
     time.format(DateTimeFormatter.ofPattern(if (use24HourTime) "HH:mm" else "h:mm a"))
 

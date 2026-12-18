@@ -7,6 +7,7 @@ import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.core.model.SleepStageInterval
 import one.aozora.darkhour.core.model.SleepStageLevel
 import one.aozora.darkhour.ui.schedule.DEFAULT_SCHEDULE_COLOR
+import one.aozora.darkhour.ui.schedule.ScheduleDateRange
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import java.time.DayOfWeek
 import java.time.Duration
@@ -727,6 +728,246 @@ class ActogramLayoutTest {
     }
 
     @Test
+    fun weeklyScheduleBoundsAndExclusionsFilterBothBuildAndWithScheduleEntries() {
+        val firstDate = LocalDate.parse("2026-06-15") // Monday
+        val lastDate = LocalDate.parse("2026-06-21") // Sunday
+        val records = listOf(
+            record(firstDate, 23.0, 7.0),
+            record(lastDate, 23.0, 7.0),
+        )
+        val entry = schedule(
+            start = LocalTime.of(9, 0),
+            end = LocalTime.of(17, 0),
+            days = DayOfWeek.entries.toSet(),
+            startDate = LocalDate.parse("2026-06-16"),
+            endDate = LocalDate.parse("2026-06-20"),
+            exclusions = listOf(
+                ScheduleDateRange(LocalDate.parse("2026-06-17")),
+                ScheduleDateRange(LocalDate.parse("2026-06-19"), LocalDate.parse("2026-06-20")),
+            ),
+        )
+
+        val built = ActogramLayoutEngine.build(
+            records = records,
+            scheduleEntries = listOf(entry),
+            minimumRows = 1,
+        )
+        val overlaid = ActogramLayoutEngine.withScheduleEntries(
+            layout = ActogramLayoutEngine.build(records = records, minimumRows = 1),
+            scheduleEntries = listOf(entry),
+        )
+
+        val expectedDates = listOf(
+            LocalDate.parse("2026-06-16"),
+            LocalDate.parse("2026-06-18"),
+        )
+        assertEquals(
+            expectedDates,
+            built.rows.filter { it.schedules.isNotEmpty() }.map { it.date },
+        )
+        assertEquals(
+            expectedDates,
+            overlaid.rows.filter { it.schedules.isNotEmpty() }.map { it.date },
+        )
+    }
+
+    @Test
+    fun crossMidnightScheduleExclusionsAndBoundsApplyByOccurrenceStartDate() {
+        val dayD = LocalDate.parse("2026-06-16") // Tuesday
+        val dayDPlus1 = dayD.plusDays(1)
+        val dayDPlus2 = dayD.plusDays(2)
+        val records = listOf(
+            record(dayD.minusDays(1), 12.0, 16.0),
+            record(dayDPlus2, 12.0, 16.0),
+        )
+
+        // Excluding day D removes both D (22:00..24:00) and D+1 tail (00:00..06:00).
+        val excludedDayDLayout = ActogramLayoutEngine.build(
+            records = records,
+            scheduleEntries = listOf(
+                schedule(
+                    start = LocalTime.of(22, 0),
+                    end = LocalTime.of(6, 0),
+                    days = setOf(DayOfWeek.TUESDAY),
+                    exclusions = listOf(ScheduleDateRange(dayD)),
+                ),
+            ),
+            minimumRows = 1,
+        )
+        assertTrue(excludedDayDLayout.rows.first { it.date == dayD }.schedules.isEmpty())
+        assertTrue(excludedDayDLayout.rows.first { it.date == dayDPlus1 }.schedules.isEmpty())
+
+        // Excluding day D+1 preserves D's 00:00..06:00 tail on D+1, but removes D+1's 22:00..24:00 and D+2's tail.
+        val excludedNextDayLayout = ActogramLayoutEngine.build(
+            records = records,
+            scheduleEntries = listOf(
+                schedule(
+                    start = LocalTime.of(22, 0),
+                    end = LocalTime.of(6, 0),
+                    days = DayOfWeek.entries.toSet(),
+                    startDate = dayD,
+                    endDate = dayDPlus1,
+                    exclusions = listOf(ScheduleDateRange(dayDPlus1)),
+                ),
+            ),
+            minimumRows = 1,
+        )
+        assertTrue(excludedNextDayLayout.rows.first { it.date == dayD.minusDays(1) }.schedules.isEmpty())
+        val dayDSchedule = excludedNextDayLayout.rows.first { it.date == dayD }.schedules.single()
+        assertEquals(22.0, dayDSchedule.startHour, 0.001)
+        assertEquals(24.0, dayDSchedule.endHour, 0.001)
+
+        val dayDPlus1Schedule = excludedNextDayLayout.rows.first { it.date == dayDPlus1 }.schedules.single()
+        assertEquals(0.0, dayDPlus1Schedule.startHour, 0.001)
+        assertEquals(6.0, dayDPlus1Schedule.endHour, 0.001)
+
+        assertTrue(excludedNextDayLayout.rows.first { it.date == dayDPlus2 }.schedules.isEmpty())
+
+        // startDate == endDate == D includes D and its D+1 tail, excluding D-1 and D+1's own start.
+        val singleBoundDayLayout = ActogramLayoutEngine.build(
+            records = records,
+            scheduleEntries = listOf(
+                schedule(
+                    start = LocalTime.of(22, 0),
+                    end = LocalTime.of(6, 0),
+                    days = DayOfWeek.entries.toSet(),
+                    startDate = dayD,
+                    endDate = dayD,
+                ),
+            ),
+            minimumRows = 1,
+        )
+        assertTrue(singleBoundDayLayout.rows.first { it.date == dayD.minusDays(1) }.schedules.isEmpty())
+        assertEquals(22.0, singleBoundDayLayout.rows.first { it.date == dayD }.schedules.single().startHour, 0.001)
+        assertEquals(6.0, singleBoundDayLayout.rows.first { it.date == dayDPlus1 }.schedules.single().endHour, 0.001)
+        assertTrue(singleBoundDayLayout.rows.first { it.date == dayDPlus2 }.schedules.isEmpty())
+    }
+
+    @Test
+    fun fixedDurationScheduleRespectsBoundsAndExclusions() {
+        val firstDate = LocalDate.parse("2026-06-15")
+        val layout = ActogramLayoutEngine.build(
+            records = listOf(
+                record(firstDate, 1.0, 6.0),
+                record(firstDate.plusDays(3), 1.0, 6.0),
+            ),
+            scheduleEntries = listOf(
+                schedule(
+                    start = LocalTime.of(10, 0),
+                    end = LocalTime.of(12, 0),
+                    days = DayOfWeek.entries.toSet(),
+                    startDate = firstDate.plusDays(1),
+                    endDate = firstDate.plusDays(3),
+                    exclusions = listOf(ScheduleDateRange(firstDate.plusDays(2))),
+                ),
+            ),
+            rowHours = 24.5,
+            minimumRows = 4,
+        )
+
+        assertTrue(layout.rows[0].schedules.isEmpty())
+        assertEquals(1, layout.rows[1].schedules.size)
+        assertTrue(layout.rows[2].schedules.isEmpty())
+        assertEquals(1, layout.rows[3].schedules.size)
+    }
+
+    @Test
+    fun scheduleEntriesNeverExpandRenderedActogramRows() {
+        val recordDate = LocalDate.parse("2026-06-15")
+        val records = listOf(record(recordDate, 1.0, 7.0))
+        val schedules = listOf(
+            schedule(
+                start = LocalTime.of(9, 0),
+                end = LocalTime.of(17, 0),
+                days = DayOfWeek.entries.toSet(),
+                startDate = LocalDate.parse("2026-01-01"),
+                endDate = LocalDate.parse("2026-12-31"),
+                exclusions = listOf(ScheduleDateRange(LocalDate.parse("2026-06-01"))),
+            ),
+            ScheduleEntry(
+                id = 99L,
+                label = "Far event",
+                startTime = LocalTime.of(12, 0),
+                endTime = LocalTime.of(13, 0),
+                date = LocalDate.parse("2026-08-01"),
+            ),
+        )
+
+        val baseCalendar = ActogramLayoutEngine.build(
+            records = records,
+            minimumRows = 7,
+            referenceDate = recordDate,
+        )
+        val scheduledCalendar = ActogramLayoutEngine.build(
+            records = records,
+            scheduleEntries = schedules,
+            minimumRows = 7,
+            referenceDate = recordDate,
+        )
+        assertEquals(
+            baseCalendar.rows.map { it.date },
+            scheduledCalendar.rows.map { it.date },
+        )
+
+        val baseTau = ActogramLayoutEngine.build(
+            records = records,
+            rowHours = 25.0,
+            minimumRows = 5,
+            referenceDate = recordDate,
+        )
+        val scheduledTau = ActogramLayoutEngine.build(
+            records = records,
+            scheduleEntries = schedules,
+            rowHours = 25.0,
+            minimumRows = 5,
+            referenceDate = recordDate,
+        )
+        assertEquals(
+            baseTau.rows.map { it.startTime },
+            scheduledTau.rows.map { it.startTime },
+        )
+    }
+
+    @Test
+    fun fullyExcludedScheduleInVisibleWindowIsOmittedFromLegend() {
+        val date = LocalDate.parse("2026-06-15")
+        val layout = ActogramLayoutEngine.build(
+            records = listOf(record(date, 23.0, 7.0)),
+            scheduleEntries = listOf(
+                schedule(
+                    label = "Active",
+                    color = 0xFF3FA9F5,
+                    start = LocalTime.of(9, 0),
+                    end = LocalTime.of(17, 0),
+                    days = setOf(DayOfWeek.MONDAY),
+                ),
+                schedule(
+                    label = "On Vacation",
+                    color = 0xFFFFC533,
+                    start = LocalTime.of(18, 0),
+                    end = LocalTime.of(19, 0),
+                    days = DayOfWeek.entries.toSet(),
+                    exclusions = listOf(
+                        ScheduleDateRange(date.minusDays(10), date.plusDays(10)),
+                    ),
+                ),
+            ),
+            minimumRows = 2,
+        )
+
+        val overlayLegend = layout.rowsForDisplay(
+            order = ActogramOrder.NEWEST_FIRST,
+            minimumRows = 4,
+            includeLegend = true,
+        ).last()
+
+        assertEquals(
+            listOf(ActogramLegendItem("Active", 0xFF3FA9F5)),
+            overlayLegend.legendRow().legendItems,
+        )
+    }
+
+    @Test
     fun scheduleRowsRemainChronologicalForDoublePlotLookupInEitherOrder() {
         val firstDate = LocalDate.parse("2026-06-15")
         val layout = ActogramLayoutEngine.build(
@@ -1205,6 +1446,9 @@ class ActogramLayoutTest {
         label: String = "Work",
         color: Long = DEFAULT_SCHEDULE_COLOR,
         enabled: Boolean = true,
+        startDate: LocalDate? = null,
+        endDate: LocalDate? = null,
+        exclusions: List<ScheduleDateRange> = emptyList(),
     ): ScheduleEntry = ScheduleEntry(
         id = start.toSecondOfDay().toLong(),
         label = label,
@@ -1213,5 +1457,8 @@ class ActogramLayoutTest {
         daysOfWeek = days,
         color = color,
         enabled = enabled,
+        startDate = startDate,
+        endDate = endDate,
+        exclusions = exclusions,
     )
 }

@@ -89,6 +89,13 @@ internal fun ScheduleRow(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                entry.dateConstraintsLabel(locale, useIsoDateTime)?.let { summary ->
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             IconButton(onClick = onEdit) {
                 Icon(Icons.Outlined.Edit, contentDescription = "Edit schedule entry")

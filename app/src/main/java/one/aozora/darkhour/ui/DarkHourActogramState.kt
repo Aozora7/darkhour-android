@@ -30,23 +30,11 @@ internal fun rememberActogramDisplayState(
             rowHours = rowHours,
         ).withHiddenActogramForecastTail(hideForecastTail)
     }
-    val layout = remember(
-        baseLayout,
-        records,
-        analysis.days,
-        scheduleEntries,
-        hideForecastTail,
-        rowHours,
-    ) {
-        when {
-            scheduleEntries.isEmpty() -> baseLayout
-            scheduleEntries.any { it.date != null } -> ActogramLayoutEngine.build(
-                records = records,
-                circadianDays = analysis.days,
-                scheduleEntries = scheduleEntries,
-                rowHours = rowHours,
-            ).withHiddenActogramForecastTail(hideForecastTail)
-            else -> ActogramLayoutEngine.withScheduleEntries(baseLayout, scheduleEntries)
+    val layout = remember(baseLayout, scheduleEntries) {
+        if (scheduleEntries.isEmpty()) {
+            baseLayout
+        } else {
+            ActogramLayoutEngine.withScheduleEntries(baseLayout, scheduleEntries)
         }
     }
 
