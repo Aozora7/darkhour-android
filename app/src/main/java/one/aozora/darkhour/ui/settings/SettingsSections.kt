@@ -3,6 +3,7 @@ package one.aozora.darkhour.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -13,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ internal fun AppearanceSettingsSection(
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
 ) {
+    var showDayHighlightSheet by remember { mutableStateOf(false) }
+
     SettingsSection("Appearance") {
         SettingsControlGroup {
             Text("Theme", style = MaterialTheme.typography.bodyLarge)
@@ -101,6 +105,75 @@ internal fun AppearanceSettingsSection(
                 },
             )
         }
+        SettingsControlGroup {
+            Text("Day highlights", style = MaterialTheme.typography.bodyLarge)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                DayOfWeekHighlightMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = settings.dayHighlights.mode == mode,
+                        onClick = {
+                            onSettingsChange(
+                                settings.copy(
+                                    dayHighlights = settings.dayHighlights.copy(mode = mode),
+                                ),
+                            )
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index,
+                            DayOfWeekHighlightMode.entries.size,
+                        ),
+                        modifier = Modifier.testTag("day_highlight_mode_${mode.name.lowercase()}"),
+                    ) {
+                        Text(
+                            when (mode) {
+                                DayOfWeekHighlightMode.WEEKENDS -> "Weekends"
+                                DayOfWeekHighlightMode.NONE -> "None"
+                                DayOfWeekHighlightMode.CUSTOM -> "Custom"
+                            },
+                        )
+                    }
+                }
+            }
+            when (settings.dayHighlights.mode) {
+                DayOfWeekHighlightMode.WEEKENDS -> SettingsSupportingText(
+                    "Highlights Saturday and Sunday in the actogram date column.",
+                )
+                DayOfWeekHighlightMode.NONE -> SettingsSupportingText(
+                    "No days highlighted in the actogram date column.",
+                )
+                DayOfWeekHighlightMode.CUSTOM -> {
+                    DayHighlightPreviewStrip(
+                        customColors = settings.dayHighlights.customColors,
+                        onClick = { showDayHighlightSheet = true },
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    OutlinedButton(
+                        onClick = { showDayHighlightSheet = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .testTag("day_highlight_customize"),
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Text("Customize days")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDayHighlightSheet) {
+        DayHighlightSheet(
+            customColors = settings.dayHighlights.customColors,
+            onCustomColorsChange = { updated ->
+                onSettingsChange(
+                    settings.copy(
+                        dayHighlights = settings.dayHighlights.copy(customColors = updated),
+                    ),
+                )
+            },
+            onDismiss = { showDayHighlightSheet = false },
+        )
     }
 }
 

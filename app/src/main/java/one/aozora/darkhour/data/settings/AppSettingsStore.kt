@@ -9,6 +9,7 @@ import one.aozora.darkhour.ui.schedule.ScheduleDateRange
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.schedule.normalizeScheduleExclusions
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
 import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -54,6 +55,11 @@ class AppSettingsStore(context: Context) {
             settings.periodogramRange.oldestMonth?.let {
                 putString(PERIODOGRAM_OLDEST_MONTH_KEY, it.toString())
             } ?: remove(PERIODOGRAM_OLDEST_MONTH_KEY)
+            putString(DAY_HIGHLIGHT_MODE_KEY, settings.dayHighlights.mode.name)
+            putString(
+                DAY_HIGHLIGHT_CUSTOM_COLORS_KEY,
+                settings.dayHighlights.customColors.serializeDayHighlightColors(),
+            )
         }
     }
 
@@ -113,6 +119,8 @@ private const val STATS_USE_ALL_DATA_KEY = "stats_use_all_data"
 private const val SELECTED_TAU_YEARS_KEY = "stats_selected_tau_years"
 private const val PERIODOGRAM_NEWEST_MONTH_KEY = "stats_periodogram_newest_month"
 private const val PERIODOGRAM_OLDEST_MONTH_KEY = "stats_periodogram_oldest_month"
+private const val DAY_HIGHLIGHT_MODE_KEY = "actogram_day_highlight_mode"
+private const val DAY_HIGHLIGHT_CUSTOM_COLORS_KEY = "actogram_day_highlight_custom_colors"
 private const val ROW_HEIGHT_DP_KEY = "actogram_row_height_dp"
 private const val DOUBLE_PLOT_KEY = "actogram_double_plot"
 private const val SHOW_DATE_LABELS_KEY = "actogram_show_date_labels"
@@ -153,7 +161,39 @@ private fun SharedPreferences.readAppSettings(): AppSettings {
             newestMonth = getString(PERIODOGRAM_NEWEST_MONTH_KEY, null)?.toYearMonthOrNull(),
             oldestMonth = getString(PERIODOGRAM_OLDEST_MONTH_KEY, null)?.toYearMonthOrNull(),
         ),
+        dayHighlights = DayOfWeekHighlightSettings(
+            mode = getEnum(DAY_HIGHLIGHT_MODE_KEY, defaults.dayHighlights.mode),
+            customColors = if (contains(DAY_HIGHLIGHT_CUSTOM_COLORS_KEY)) {
+                getString(DAY_HIGHLIGHT_CUSTOM_COLORS_KEY, null)
+                    ?.deserializeDayHighlightColors()
+                    ?: emptyMap()
+            } else {
+                defaults.dayHighlights.customColors
+            },
+        ),
     )
+}
+
+internal fun Map<DayOfWeek, Long>.serializeDayHighlightColors(): String =
+    entries
+        .sortedBy { it.key.value }
+        .joinToString(",") { (day, color) ->
+            "${day.value}:${(color and 0xFFFFFFFFL).toString(16)}"
+        }
+
+internal fun String.deserializeDayHighlightColors(): Map<DayOfWeek, Long> {
+    if (isBlank()) return emptyMap()
+    val result = LinkedHashMap<DayOfWeek, Long>()
+    split(",").forEach { token ->
+        val parts = token.trim().split(":")
+        if (parts.size != 2) return@forEach
+        runCatching {
+            val day = DayOfWeek.of(parts[0].toInt())
+            val color = parts[1].toLong(16) and 0xFFFFFFFFL
+            result[day] = color
+        }
+    }
+    return result
 }
 
 private fun String.toYearMonthOrNull(): YearMonth? = runCatching(YearMonth::parse).getOrNull()

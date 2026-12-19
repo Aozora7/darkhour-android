@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -61,6 +62,7 @@ fun ActogramCanvas(
     reservedLeftAxisWidth: Dp = 0.dp,
     currentTime: Instant? = null,
     currentZone: ZoneId? = null,
+    dayHighlights: DayOfWeekHighlightSettings = DayOfWeekHighlightSettings(),
 ) {
     val density = LocalDensity.current
     val chartColors = DarkHourTheme.colors
@@ -253,6 +255,7 @@ fun ActogramCanvas(
                     paints = drawPaints,
                     currentTime = currentTimeSnapshot.first,
                     currentZone = currentTimeSnapshot.second,
+                    dayHighlights = dayHighlights,
                 )
             }
         }

@@ -1,10 +1,14 @@
 package one.aozora.darkhour.ui.actogram
 
+import androidx.compose.ui.graphics.Color
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightMode
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
 import one.aozora.darkhour.ui.theme.DarkHourDarkColors
 import one.aozora.darkhour.ui.theme.DarkHourLightColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -196,7 +200,7 @@ class ActogramCurrentTimeTest {
     }
 
     @Test
-    fun `date column background only highlights weekends`() {
+    fun `date column background only highlights weekends by default`() {
         val weekday = LocalDate.of(2026, 6, 16) // Tuesday
         val saturday = LocalDate.of(2026, 6, 13)
         val sunday = LocalDate.of(2026, 6, 14)
@@ -218,6 +222,33 @@ class ActogramCurrentTimeTest {
         assertEquals(
             DarkHourLightColors.actogramWeekendHighlight.value.toLong(),
             dateColumnBackgroundColor(sunday, DarkHourLightColors)?.value?.toLong(),
+        )
+    }
+
+    @Test
+    fun `date column background honors none and custom highlight modes`() {
+        val monday = LocalDate.of(2026, 6, 15)
+        val tuesday = LocalDate.of(2026, 6, 16)
+        val saturday = LocalDate.of(2026, 6, 13)
+        val noneSettings = DayOfWeekHighlightSettings(mode = DayOfWeekHighlightMode.NONE)
+        val customSettings = DayOfWeekHighlightSettings(
+            mode = DayOfWeekHighlightMode.CUSTOM,
+            customColors = mapOf(DayOfWeek.MONDAY to 0xFF3FA9F5L),
+        )
+
+        assertNull(dateColumnBackgroundColor(monday, DarkHourDarkColors, noneSettings))
+        assertNull(dateColumnBackgroundColor(saturday, DarkHourDarkColors, noneSettings))
+        assertNull(dateColumnBackgroundColor(saturday, DarkHourLightColors, noneSettings))
+
+        assertNull(dateColumnBackgroundColor(tuesday, DarkHourDarkColors, customSettings))
+        assertNull(dateColumnBackgroundColor(saturday, DarkHourDarkColors, customSettings))
+        assertEquals(
+            Color(0xFF3FA9F5L).copy(alpha = DarkHourDarkColors.actogramDayHighlightAlpha).value.toLong(),
+            dateColumnBackgroundColor(monday, DarkHourDarkColors, customSettings)?.value?.toLong(),
+        )
+        assertEquals(
+            Color(0xFF3FA9F5L).copy(alpha = DarkHourLightColors.actogramDayHighlightAlpha).value.toLong(),
+            dateColumnBackgroundColor(monday, DarkHourLightColors, customSettings)?.value?.toLong(),
         )
     }
 

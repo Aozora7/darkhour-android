@@ -17,6 +17,9 @@ import one.aozora.darkhour.core.model.SleepStages
 import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.data.SleepRecordingMethod
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
+import one.aozora.darkhour.ui.settings.DEFAULT_DAY_HIGHLIGHT_COLOR
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightMode
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import one.aozora.darkhour.ui.theme.LightDarkPreviews
 import java.time.DayOfWeek
@@ -137,6 +140,58 @@ private fun ActogramDoublePlotPreview() {
                     reservedLeftAxisWidth = 40.dp,
                     currentTime = Instant.parse("2026-06-16T14:30:00Z"),
                     currentZone = ZoneOffset.UTC,
+                )
+            }
+        }
+    }
+}
+
+@LightDarkPreviews
+@Composable
+private fun ActogramCustomDayHighlightsPreview() {
+    val records = previewSleepRecords()
+    val circadianDays = previewCircadianDays(records)
+    val layout = ActogramLayoutEngine.build(
+        records = records,
+        circadianDays = circadianDays,
+        rowHours = 24.0,
+        minimumRows = 14,
+        referenceDate = LocalDate.of(2026, 6, 20),
+    )
+    val dayHighlights = DayOfWeekHighlightSettings(
+        mode = DayOfWeekHighlightMode.CUSTOM,
+        customColors = mapOf(
+            DayOfWeek.MONDAY to 0xFF3FA9F5L,
+            DayOfWeek.WEDNESDAY to 0xFF3FA9F5L,
+            DayOfWeek.THURSDAY to 0xFFB794FFL,
+            DayOfWeek.FRIDAY to 0xFF3FA9F5L,
+            DayOfWeek.SATURDAY to DEFAULT_DAY_HIGHLIGHT_COLOR,
+            DayOfWeek.SUNDAY to DEFAULT_DAY_HIGHLIGHT_COLOR,
+        ),
+    )
+
+    DarkHourTheme {
+        Surface {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp),
+            ) {
+                ActogramCanvas(
+                    layout = layout,
+                    options = ActogramDisplayOptions(
+                        rowHeightDp = 24f,
+                        order = ActogramOrder.NEWEST_FIRST,
+                    ),
+                    useIsoDateTime = false,
+                    selection = null,
+                    onSelectionChange = {},
+                    onRowHeightChange = {},
+                    onTransformingChange = {},
+                    reservedLeftAxisWidth = 40.dp,
+                    currentTime = Instant.parse("2026-06-16T14:30:00Z"),
+                    currentZone = ZoneOffset.UTC,
+                    dayHighlights = dayHighlights,
                 )
             }
         }

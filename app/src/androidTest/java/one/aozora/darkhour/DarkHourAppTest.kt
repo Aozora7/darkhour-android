@@ -28,6 +28,8 @@ import one.aozora.darkhour.ui.DarkHourApp
 import one.aozora.darkhour.ui.DemoData
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.DEFAULT_DAY_HIGHLIGHT_COLOR
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightMode
 import one.aozora.darkhour.ui.settings.ThemeMode
 import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HealthDataRange
@@ -35,6 +37,7 @@ import one.aozora.darkhour.data.HistoryPermissionState
 import one.aozora.darkhour.data.SleepExportPackage
 import one.aozora.darkhour.data.SleepExportPreparation
 import one.aozora.darkhour.data.SleepExportRange
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -276,6 +279,62 @@ class DarkHourAppTest {
         composeRule.onNodeWithTag("theme_mode_dark").performClick()
         composeRule.onNodeWithTag("theme_mode_dark").assertIsSelected()
         composeRule.runOnIdle { assertEquals(ThemeMode.DARK, savedSettings.themeMode) }
+    }
+
+    @Test
+    fun dayOfWeekHighlightsCanBeCustomizedInSettings() {
+        var savedSettings by mutableStateOf(AppSettings())
+        composeRule.setContent {
+            DarkHourTheme {
+                DarkHourApp(
+                    records = DemoData.records,
+                    initialSettings = savedSettings,
+                    onAppSettingsChange = { savedSettings = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("destination_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("day_highlight_mode_weekends")
+            .performScrollTo()
+            .assertIsSelected()
+
+        composeRule.onNodeWithTag("day_highlight_mode_none").performClick()
+        composeRule.onNodeWithTag("day_highlight_mode_none").assertIsSelected()
+        composeRule.runOnIdle {
+            assertEquals(DayOfWeekHighlightMode.NONE, savedSettings.dayHighlights.mode)
+        }
+
+        composeRule.onNodeWithTag("day_highlight_mode_custom").performClick()
+        composeRule.onNodeWithTag("day_highlight_mode_custom").assertIsSelected()
+        composeRule.onNodeWithTag("day_highlight_customize")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("day_highlight_row_monday").performClick()
+        composeRule.onNodeWithTag("day_highlight_swatch_monday_blue")
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithTag("day_highlight_clear_sunday")
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithTag("day_highlight_done")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            assertEquals(DayOfWeekHighlightMode.CUSTOM, savedSettings.dayHighlights.mode)
+            assertEquals(
+                mapOf(
+                    DayOfWeek.MONDAY to 0xFF3FA9F5L,
+                    DayOfWeek.SATURDAY to DEFAULT_DAY_HIGHLIGHT_COLOR,
+                ),
+                savedSettings.dayHighlights.customColors,
+            )
+        }
     }
 
     @Test

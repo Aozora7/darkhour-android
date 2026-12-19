@@ -84,6 +84,7 @@ fun ActogramScreen(
                 onRowHeightChange = { onOptionsChange(options.copy(rowHeightDp = it)) },
                 onTransformingChange = onTransformingChange,
                 reservedLeftAxisWidth = 40.dp,
+                dayHighlights = settings.dayHighlights,
                 modifier = Modifier.fillMaxSize().testTag("actogram_canvas"),
             )
             Box(

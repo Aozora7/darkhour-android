@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.core.model.SleepStageLevel
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightMode
+import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
 import one.aozora.darkhour.ui.theme.DarkHourColors
 import one.aozora.darkhour.ui.theme.DarkHourDarkColors
 import java.time.DayOfWeek
@@ -56,6 +58,7 @@ internal fun DrawScope.drawActogram(
     paints: ActogramDrawPaints = ActogramDrawPaints(),
     currentTime: Instant = Instant.now(),
     currentZone: ZoneId = ZoneId.systemDefault(),
+    dayHighlights: DayOfWeekHighlightSettings = DayOfWeekHighlightSettings(),
 ) {
     val axisHeight = ActogramMetricsDefaults.AxisHeightDp.dp.toPx()
     val rowHeight = rowHeightDp.dp.toPx()
@@ -105,7 +108,7 @@ internal fun DrawScope.drawActogram(
                 )
             }
             if (row != null) {
-                dateColumnBackgroundColor(row.date, colors)?.let { color ->
+                dateColumnBackgroundColor(row.date, colors, dayHighlights)?.let { color ->
                     drawRect(
                         color = color,
                         topLeft = Offset(0f, top),
@@ -751,12 +754,20 @@ private fun DrawScope.drawCurrentTimePlayhead(
 internal fun dateColumnBackgroundColor(
     date: LocalDate,
     colors: DarkHourColors,
-): Color? =
-    if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) {
-        colors.actogramWeekendHighlight
-    } else {
-        null
-    }
+    dayHighlights: DayOfWeekHighlightSettings = DayOfWeekHighlightSettings(),
+): Color? = when (dayHighlights.mode) {
+    DayOfWeekHighlightMode.NONE -> null
+    DayOfWeekHighlightMode.WEEKENDS ->
+        if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) {
+            colors.actogramWeekendHighlight
+        } else {
+            null
+        }
+    DayOfWeekHighlightMode.CUSTOM ->
+        dayHighlights.customColors[date.dayOfWeek]?.let { argb ->
+            Color(argb).copy(alpha = colors.actogramDayHighlightAlpha)
+        }
+}
 
 private fun stageColor(level: SleepStageLevel, colors: DarkHourColors): Color = when (level) {
     SleepStageLevel.WAKE -> colors.sleepWake
