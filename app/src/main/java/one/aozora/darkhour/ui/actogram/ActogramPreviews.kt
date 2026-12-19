@@ -76,6 +76,67 @@ private fun ActogramCanvasPreview() {
                     onRowHeightChange = {},
                     onTransformingChange = {},
                     reservedLeftAxisWidth = 40.dp,
+                    currentTime = Instant.parse("2026-06-16T14:30:00Z"),
+                    currentZone = ZoneOffset.UTC,
+                )
+            }
+        }
+    }
+}
+
+@LightDarkPreviews
+@Composable
+private fun ActogramDoublePlotPreview() {
+    val records = previewSleepRecords()
+    val circadianDays = previewCircadianDays(records)
+    val schedules = listOf(
+        ScheduleEntry(
+            id = 1L,
+            label = "Work",
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(17, 0),
+            daysOfWeek = setOf(
+                DayOfWeek.MONDAY,
+                DayOfWeek.TUESDAY,
+                DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY,
+                DayOfWeek.FRIDAY,
+            ),
+            color = 0xFF38BDF8L,
+            enabled = true,
+        ),
+    )
+    val layout = ActogramLayoutEngine.build(
+        records = records,
+        circadianDays = circadianDays,
+        scheduleEntries = schedules,
+        rowHours = 24.0,
+        minimumRows = 14,
+        referenceDate = LocalDate.of(2026, 6, 20),
+    )
+
+    DarkHourTheme {
+        Surface {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp),
+            ) {
+                ActogramCanvas(
+                    layout = layout,
+                    options = ActogramDisplayOptions(
+                        rowHeightDp = 24f,
+                        doublePlot = true,
+                        order = ActogramOrder.NEWEST_FIRST,
+                    ),
+                    useIsoDateTime = false,
+                    selection = null,
+                    onSelectionChange = {},
+                    onRowHeightChange = {},
+                    onTransformingChange = {},
+                    reservedLeftAxisWidth = 40.dp,
+                    currentTime = Instant.parse("2026-06-16T14:30:00Z"),
+                    currentZone = ZoneOffset.UTC,
                 )
             }
         }

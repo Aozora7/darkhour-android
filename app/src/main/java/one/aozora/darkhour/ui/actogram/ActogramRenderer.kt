@@ -4,6 +4,8 @@ import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -15,7 +17,11 @@ import one.aozora.darkhour.core.model.SleepStageLevel
 import one.aozora.darkhour.ui.theme.DarkHourColors
 import one.aozora.darkhour.ui.theme.DarkHourDarkColors
 import java.time.DayOfWeek
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.roundToLong
 
 internal class ActogramDrawPaints {
     val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -30,6 +36,7 @@ internal class ActogramDrawPaints {
     val emptyMessagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
+    val currentTimeCapPath = Path()
 }
 
 internal fun DrawScope.drawActogram(
@@ -47,6 +54,8 @@ internal fun DrawScope.drawActogram(
     reservedLeftAxisPx: Float = 0f,
     colors: DarkHourColors = DarkHourDarkColors,
     paints: ActogramDrawPaints = ActogramDrawPaints(),
+    currentTime: Instant = Instant.now(),
+    currentZone: ZoneId = ZoneId.systemDefault(),
 ) {
     val axisHeight = ActogramMetricsDefaults.AxisHeightDp.dp.toPx()
     val rowHeight = rowHeightDp.dp.toPx()
@@ -55,7 +64,6 @@ internal fun DrawScope.drawActogram(
     val plotWidth = (size.width - labelWidth - rightPadding).coerceAtLeast(1f)
     val displayedHours = layout.rowHours * if (options.doublePlot) 2.0 else 1.0
     val hourWidth = plotWidth / displayedHours.toFloat()
-    val currentDate = LocalDate.now(layout.zoneOffset)
     val blockHeight = sleepBlockHeightPx(rowHeight, density)
     drawRect(colors.actogramBackground)
     drawHourAxis(
@@ -88,13 +96,38 @@ internal fun DrawScope.drawActogram(
                 topLeft = Offset(0f, top),
                 size = Size(size.width, rowHeight),
             )
+            val currentTimeHour = row?.let {
+                resolveRowCurrentTimeHour(
+                    row = it,
+                    rowHours = layout.rowHours,
+                    currentTime = currentTime,
+                    currentZone = currentZone,
+                )
+            }
             if (row != null) {
-                dateColumnBackgroundColor(row.date, currentDate, colors)?.let { color ->
+                dateColumnBackgroundColor(row.date, colors)?.let { color ->
                     drawRect(
                         color = color,
                         topLeft = Offset(0f, top),
                         size = Size(labelWidth, rowHeight),
                     )
+                }
+                if (currentTimeHour != null && currentTimeHour > 0.0) {
+                    resolveElapsedBackgroundSpans(
+                        elapsedEndHour = currentTimeHour,
+                        overlays = row.overlays,
+                        showCircadianOverlay = options.showCircadianOverlay,
+                    ).forEach { span ->
+                        val startX = labelWidth + (span.startHour * hourWidth).toFloat()
+                        val endX = labelWidth + (span.endHour * hourWidth).toFloat()
+                        if (endX > startX) {
+                            drawRect(
+                                color = colors.actogramCurrentTimeRowHighlight,
+                                topLeft = Offset(startX, top),
+                                size = Size(endX - startX, rowHeight),
+                            )
+                        }
+                    }
                 }
             }
             drawLine(
@@ -304,6 +337,22 @@ internal fun DrawScope.drawActogram(
                         top = sleepTop,
                         height = blockHeight,
                         colors = colors,
+                    )
+                }
+            }
+            if (currentTimeHour != null) {
+                clipRect(
+                    left = labelWidth,
+                    top = top,
+                    right = labelWidth + plotWidth,
+                    bottom = top + rowHeight,
+                ) {
+                    drawCurrentTimePlayhead(
+                        nowX = labelWidth + (currentTimeHour * hourWidth).toFloat(),
+                        rowTop = top,
+                        rowHeight = rowHeight,
+                        colors = colors,
+                        capPath = paints.currentTimeCapPath,
                     )
                 }
             }
@@ -599,16 +648,114 @@ private fun DrawScope.drawSelectedBlockHighlight(
     )
 }
 
-private fun dateColumnBackgroundColor(
+internal fun resolveRowCurrentTimeHour(
+    row: ActogramRow,
+    rowHours: Double,
+    currentTime: Instant,
+    currentZone: ZoneId = ZoneId.systemDefault(),
+): Double? {
+    if (!isTauMode(rowHours)) {
+        val zonedNow = currentTime.atZone(currentZone)
+        if (row.date != zonedNow.toLocalDate()) return null
+        val seconds = zonedNow.toLocalTime().toSecondOfDay() + zonedNow.nano / 1_000_000_000.0
+        return (seconds / 3600.0).coerceIn(0.0, rowHours)
+    }
+
+    val rowDurationMs = (rowHours * 3_600_000.0).roundToLong()
+    if (rowDurationMs <= 0L) return null
+    val elapsedMs = Duration.between(row.startTime, currentTime).toMillis()
+    if (elapsedMs < 0L || elapsedMs >= rowDurationMs) return null
+    return elapsedMs.toDouble() / 3_600_000.0
+}
+
+internal data class ElapsedTimeSpan(
+    val startHour: Double,
+    val endHour: Double,
+)
+
+internal fun resolveElapsedBackgroundSpans(
+    elapsedEndHour: Double,
+    overlays: List<ActogramOverlayBlock>,
+    showCircadianOverlay: Boolean,
+): List<ElapsedTimeSpan> {
+    if (elapsedEndHour <= BOUNDARY_MERGE_EPSILON_HOURS) return emptyList()
+    if (!showCircadianOverlay || overlays.isEmpty()) {
+        return listOf(ElapsedTimeSpan(0.0, elapsedEndHour))
+    }
+
+    val excluded = ArrayList<ElapsedTimeSpan>(overlays.size)
+    overlays.forEach { overlay ->
+        if (overlay.isGap) return@forEach
+        val start = overlay.startHour.coerceIn(0.0, elapsedEndHour)
+        val end = overlay.endHour.coerceIn(0.0, elapsedEndHour)
+        if (end > start + BOUNDARY_MERGE_EPSILON_HOURS) {
+            excluded += ElapsedTimeSpan(start, end)
+        }
+    }
+    if (excluded.isEmpty()) return listOf(ElapsedTimeSpan(0.0, elapsedEndHour))
+    if (excluded.size > 1) {
+        excluded.sortBy { it.startHour }
+    }
+
+    val visible = ArrayList<ElapsedTimeSpan>(excluded.size + 1)
+    var cursor = 0.0
+    excluded.forEach { block ->
+        if (block.startHour > cursor + BOUNDARY_MERGE_EPSILON_HOURS) {
+            visible += ElapsedTimeSpan(cursor, block.startHour)
+        }
+        if (block.endHour > cursor) {
+            cursor = block.endHour
+        }
+    }
+    if (elapsedEndHour > cursor + BOUNDARY_MERGE_EPSILON_HOURS) {
+        visible += ElapsedTimeSpan(cursor, elapsedEndHour)
+    }
+    return visible
+}
+
+private fun DrawScope.drawCurrentTimePlayhead(
+    nowX: Float,
+    rowTop: Float,
+    rowHeight: Float,
+    colors: DarkHourColors,
+    capPath: Path,
+) {
+    val rowBottom = rowTop + rowHeight
+    val inset = 0.5.dp.toPx()
+    val casing = colors.actogramBackground.copy(alpha = 0.85f)
+    val accent = colors.actogramCurrentTimeIndicator
+    val triSize = (rowHeight * 0.14f).coerceIn(2.2.dp.toPx(), 4.dp.toPx())
+
+    drawLine(
+        color = casing,
+        start = Offset(nowX, rowTop + inset),
+        end = Offset(nowX, rowBottom - inset),
+        strokeWidth = 3.6.dp.toPx(),
+        cap = StrokeCap.Butt,
+    )
+    drawLine(
+        color = accent,
+        start = Offset(nowX, rowTop + inset),
+        end = Offset(nowX, rowBottom - inset),
+        strokeWidth = 1.9.dp.toPx(),
+        cap = StrokeCap.Butt,
+    )
+    capPath.reset()
+    capPath.moveTo(nowX - triSize, rowTop)
+    capPath.lineTo(nowX + triSize, rowTop)
+    capPath.lineTo(nowX, rowTop + triSize)
+    capPath.close()
+    drawPath(capPath, color = accent)
+}
+
+internal fun dateColumnBackgroundColor(
     date: LocalDate,
-    currentDate: LocalDate,
     colors: DarkHourColors,
 ): Color? =
-    when {
-        date == currentDate -> colors.actogramTodayHighlight
-        date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY ->
-            colors.actogramWeekendHighlight
-        else -> null
+    if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) {
+        colors.actogramWeekendHighlight
+    } else {
+        null
     }
 
 private fun stageColor(level: SleepStageLevel, colors: DarkHourColors): Color = when (level) {
