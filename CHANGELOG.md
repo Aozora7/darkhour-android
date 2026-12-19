@@ -3,6 +3,11 @@
 All notable user-facing changes to Dark Hour Android are documented in this file.
 Keep each release section at most 500 characters so it fits Google Play's "What's new" limit.
 
+## 1.4.2
+
+- Replaced the actogram date-column today highlight with a live current-time playhead needle and elapsed-day shading (skipping circadian night and forecast overlays)
+- Added customizable day-of-week date-column highlights in Appearance settings (Weekends, None, or Custom per-day colors)
+
 ## 1.4.1
 
 - Added optional start/end active dates and single-date or date-range exclusions for repeating weekly schedule entries
