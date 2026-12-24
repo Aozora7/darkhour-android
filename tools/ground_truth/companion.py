@@ -30,6 +30,18 @@ VALID_REGIME_KINDS = (
     "ambiguous",
     "gap",
 )
+GENERIC_MODEL_NAMES = frozenset({
+    "gemini",
+    "claude",
+    "gpt",
+    "openai",
+    "anthropic",
+    "google",
+    "llm",
+    "ai",
+    "model",
+    "unknown",
+})
 
 
 @dataclass(frozen=True)
@@ -332,22 +344,31 @@ def validate_companion(
         ]
         if missing_fields:
             warnings.append(f"Incomplete provenance metadata; missing: {', '.join(missing_fields)}")
+        if meta.model and meta.model.strip().lower() in GENERIC_MODEL_NAMES:
+            warnings.append(
+                f"Overly generic metadata.model {meta.model!r}; record specific model version and reasoning effort when known"
+            )
 
     overlay = expand_overlay(companion)
     if not overlay:
         errors.append("Expanded overlay is empty")
 
-    # Drift / chronobiological sanity checks per segment
+    # Drift, spacing, and smoothness sanity checks per segment
+    spans: list[int] = []
     drifts: list[float] = []
+    segment_is_gap: list[bool] = []
     for a, b in zip(companion.control_points, companion.control_points[1:]):
         span = (b.date - a.date).days
-        # Check if entire segment is covered by a gap regime
+        spans.append(span)
         gap_days = sum(
             1
             for off in range(span + 1)
             if any(r.kind == "gap" and r.contains(a.date + timedelta(days=off)) for r in companion.regimes)
         )
-        if gap_days >= span:
+        is_gap = gap_days >= span
+        segment_is_gap.append(is_gap)
+        if is_gap:
+            drifts.append(0.0)
             continue
         drift = (b.midpoint_hour - a.midpoint_hour) / span
         drifts.append(drift)
@@ -357,10 +378,50 @@ def validate_companion(
                 f"Extreme drift {drift:+.2f} h/day between {a.date} ({a.midpoint_hour:.2f}h) "
                 f"and {b.date} ({b.midpoint_hour:.2f}h) over {span}d"
             )
-            if not has_note:
-                warnings.append(msg + " (add a note explaining phase jump/split/travel)")
-            else:
-                warnings.append(msg + " (noted)")
+            warnings.append(msg + (" (noted)" if has_note else " (add a note explaining phase jump/split/travel)"))
+        elif drift > 1.8 or drift < -0.8:
+            warnings.append(
+                f"High drift {drift:+.2f} h/day between {a.date} and {b.date} over {span}d "
+                f"(verify this is not a behavioral catch-up sprint)"
+            )
+
+    # Check sharp short-span slope kinks and sawtooth reversals
+    slope_deltas: list[float] = []
+    short_kinks = 0
+    for i in range(len(drifts) - 1):
+        if segment_is_gap[i] or segment_is_gap[i + 1]:
+            slope_deltas.append(0.0)
+            continue
+        delta = drifts[i + 1] - drifts[i]
+        slope_deltas.append(delta)
+        if abs(delta) >= 1.0 and min(spans[i], spans[i + 1]) < 10:
+            short_kinks += 1
+            cp = companion.control_points[i + 1]
+            warnings.append(
+                f"Sharp short-span slope kink at {cp.date}: {drifts[i]:+.2f} -> {drifts[i + 1]:+.2f} h/day "
+                f"(Δ={delta:+.2f} over {spans[i]}d/{spans[i + 1]}d)"
+            )
+
+    sawtooth_reversals = sum(
+        1
+        for a_d, b_d in zip(slope_deltas, slope_deltas[1:])
+        if a_d * b_d < 0 and abs(a_d) >= 0.4 and abs(b_d) >= 0.4
+    )
+    non_gap_drifts = [d for d, g in zip(drifts, segment_is_gap) if not g]
+    sorted_spans = sorted(spans)
+    median_span = sorted_spans[len(sorted_spans) // 2] if sorted_spans else None
+    short_segments_leq_7 = sum(1 for s in spans if s <= 7)
+
+    if len(spans) >= 10 and median_span is not None and median_span < 8:
+        warnings.append(
+            f"Dense control points (median spacing {median_span}d; {short_segments_leq_7}/{len(spans)} segments <=7d) "
+            f"— risk of overfitting behavioral jitter instead of circadian phase"
+        )
+    if len(slope_deltas) >= 8 and sawtooth_reversals / max(1, len(slope_deltas) - 1) >= 0.20:
+        warnings.append(
+            f"Frequent sawtooth slope reversals ({sawtooth_reversals}/{len(slope_deltas) - 1} alternating kinks >=0.4 h/d) "
+            f"— smooth daytime crossings instead of alternating slow/sprint segments"
+        )
 
     # Check overlapping regimes
     sorted_regimes = sorted(companion.regimes, key=lambda r: (r.start_date, r.end_date))
@@ -415,7 +476,11 @@ def validate_companion(
         "startDate": companion.control_points[0].date.isoformat() if companion.control_points else None,
         "endDate": companion.control_points[-1].date.isoformat() if companion.control_points else None,
         "netRevolutions": round(revolutions, 2),
-        "driftMinHoursPerDay": round(min(drifts), 3) if drifts else None,
-        "driftMaxHoursPerDay": round(max(drifts), 3) if drifts else None,
+        "driftMinHoursPerDay": round(min(non_gap_drifts), 3) if non_gap_drifts else None,
+        "driftMaxHoursPerDay": round(max(non_gap_drifts), 3) if non_gap_drifts else None,
+        "medianSpanDays": median_span,
+        "shortSegmentsLeq7d": short_segments_leq_7,
+        "shortSpanSlopeKinksGeq10": short_kinks,
+        "sawtoothReversals": sawtooth_reversals,
     }
     return ValidationReport(tuple(errors), tuple(warnings), stats)

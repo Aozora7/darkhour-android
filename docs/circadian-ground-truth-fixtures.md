@@ -60,10 +60,12 @@ private data.
 - `defaultNightDurationHours`: default biological-night width (hours, `2..16`,
   default `8.0`) when a control point omits `nightDurationHours`.
 - `metadata`: provenance block recording `skillVersion` (from
-  `.agents/skills/circadian-ground-truth-labeling/SKILL.md`), `model` (model
-  name that produced the file), and `createdAt` (ISO date `YYYY-MM-DD` or
-  ISO-8601 timestamp when the file was produced). Displayed in the HTML
-  inspector and checked by `gt_tool.py validate`.
+  `.agents/skills/circadian-ground-truth-labeling/SKILL.md`), `model` (specific
+  model name/version and reasoning effort when known, e.g. `"Gemini 2.5 Pro
+  (High)"`), and `createdAt` (ISO date `YYYY-MM-DD` or ISO-8601 timestamp when
+  the file was produced). Displayed in the HTML inspector and checked by
+  `gt_tool.py validate` alongside smoothness diagnostics (control-point spacing,
+  high-drift sprints, short-span slope kinks, and sawtooth reversals).
 - `controlPoints`: strictly ascending dates with unwrapped `midpointHour`,
   optional `nightDurationHours`, `confidence` (`high` | `medium` | `low`), and
   optional `note`.

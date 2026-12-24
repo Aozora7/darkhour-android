@@ -216,3 +216,41 @@ def test_renderers_and_cli_smoke(tmp_path: Path) -> None:
     # CLI validation exit code 0
     assert gt_tool.main(["validate", str(comp_path)]) == 0
     assert gt_tool.main(["info", str(export_path)]) == 0
+
+
+def test_validator_flags_generic_model_and_sawtooth_kinks(tmp_path: Path) -> None:
+    export_path = _write_sample_export(tmp_path / "sample.json")
+    comp_path = tmp_path / "sample.ground-truth.json"
+    comp_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.ground-truth",
+                "schemaVersion": 1,
+                "sourceFile": "sample.json",
+                "annotationZone": "Europe/Riga",
+                "interpolation": "linear",
+                "defaultNightDurationHours": 8.0,
+                "metadata": {
+                    "skillVersion": "1.1.0",
+                    "model": "Gemini",
+                    "createdAt": "2026-05-05",
+                },
+                "controlPoints": [
+                    {"date": "2026-05-01", "midpointHour": 4.0, "confidence": "high"},
+                    {"date": "2026-05-06", "midpointHour": 5.0, "confidence": "high"},  # +0.2 h/d
+                    {"date": "2026-05-11", "midpointHour": 15.0, "confidence": "high"},  # +2.0 h/d
+                    {"date": "2026-05-16", "midpointHour": 16.5, "confidence": "high"},  # +0.3 h/d
+                ],
+                "regimes": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = validate_companion(load_companion(comp_path), load_sleep_export(export_path))
+    assert report.ok is True
+    assert any("generic metadata.model" in w.lower() for w in report.warnings)
+    assert any("high drift" in w.lower() for w in report.warnings)
+    assert any("sharp short-span slope kink" in w.lower() for w in report.warnings)
+    assert report.stats["shortSpanSlopeKinksGeq10"] == 2
+    assert report.stats["sawtoothReversals"] == 1
