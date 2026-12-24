@@ -3,6 +3,11 @@
 All notable user-facing changes to Dark Hour Android are documented in this file.
 Keep each release section at most 500 characters so it fits Google Play's "What's new" limit.
 
+## 1.4.3
+
+- Added pull-to-forecast mode on the actogram: pull past the future edge to browse up to 30 forecast days without leaving the chart
+- Save the currently visible forecast horizon directly from forecast mode, or cancel (or press Back) to return to your saved forecast length
+
 ## 1.4.2
 
 - Replaced the actogram date-column today highlight with a live current-time playhead needle and elapsed-day shading (skipping circadian night and forecast overlays)
