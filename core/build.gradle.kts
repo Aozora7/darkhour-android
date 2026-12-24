@@ -86,10 +86,15 @@ tasks.register<JavaExec>("exportCircadianPredictions") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("one.aozora.darkhour.core.circadian.groundtruth.CircadianPredictionExporter")
 
-    val exportInput = providers.gradleProperty("exportInput").orElse("")
-    val exportOutput = providers.gradleProperty("exportOutput").orElse(
-        layout.buildDirectory.dir("reports/circadian-predictions").map { it.asFile.absolutePath },
-    )
+    val exportInput = providers.gradleProperty("exportInput")
+        .map { value ->
+            val trimmed = value.trim()
+            if (trimmed.isEmpty()) "" else rootProject.file(trimmed).absolutePath
+        }
+        .orElse("")
+    val exportOutput = providers.gradleProperty("exportOutput")
+        .map { value -> rootProject.file(value.trim()).absolutePath }
+        .orElse(layout.buildDirectory.dir("reports/circadian-predictions").map { it.asFile.absolutePath })
     args(
         "--input=${exportInput.get()}",
         "--algorithms=${providers.gradleProperty("exportAlgorithms").getOrElse("all")}",
