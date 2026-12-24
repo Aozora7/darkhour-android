@@ -14,3 +14,5 @@ local.properties
 /app/release/*
 /keys/*
 keystore.properties
+.pytest_cache/
+**/__pycache__/

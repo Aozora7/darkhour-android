@@ -1,0 +1,203 @@
+"""Unit tests for the algorithm-free ground-truth inspection and review toolkit."""
+
+from __future__ import annotations
+
+from datetime import date
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+_DIR = Path(__file__).resolve().parent
+if str(_DIR) not in sys.path:
+    sys.path.insert(0, str(_DIR))
+
+from companion import expand_overlay, load_companion, save_companion, validate_companion  # noqa: E402
+import gt_tool  # noqa: E402
+from render_html import render_html_viewer  # noqa: E402
+from render_png import format_chunk_table, render_chunk_png, render_overview_png  # noqa: E402
+from sleep_export import load_sleep_export, summarize_export  # noqa: E402
+
+
+def _write_sample_export(path: Path) -> Path:
+    payload = {
+        "format": "one.aozora.darkhour.health-connect.sleep",
+        "schemaVersion": 1,
+        "exportedAt": "2026-05-05T12:00:00Z",
+        "zoneId": "Europe/Riga",
+        "startDate": "2026-05-01",
+        "endDate": "2026-05-04",
+        "sleep": [
+            {
+                "startTime": "2026-04-30T21:00:00Z",
+                "startZoneOffset": "+03:00",
+                "endTime": "2026-05-01T05:00:00Z",
+                "endZoneOffset": "+03:00",
+                "stages": [
+                    {"startTime": "2026-04-30T21:00:00Z", "endTime": "2026-04-30T21:30:00Z", "stage": 1},
+                    {"startTime": "2026-04-30T21:30:00Z", "endTime": "2026-04-30T23:30:00Z", "stage": 5},
+                    {"startTime": "2026-04-30T23:30:00Z", "endTime": "2026-05-01T03:00:00Z", "stage": 4},
+                    {"startTime": "2026-05-01T03:00:00Z", "endTime": "2026-05-01T05:00:00Z", "stage": 6},
+                ],
+                "metadata": {
+                    "id": "fitbit-1",
+                    "dataOrigin": {"packageName": "com.fitbit.FitbitMobile"},
+                    "lastModifiedTime": "2026-05-01T06:00:00Z",
+                    "recordingMethod": 2,
+                },
+            },
+            # Duplicate from darkhour import with generic stage 2 -> should consolidate into fitbit-1
+            {
+                "startTime": "2026-04-30T21:00:00Z",
+                "startZoneOffset": "+03:00",
+                "endTime": "2026-05-01T05:00:00Z",
+                "endZoneOffset": "+03:00",
+                "stages": [
+                    {"startTime": "2026-04-30T21:00:00Z", "endTime": "2026-05-01T05:00:00Z", "stage": 2},
+                ],
+                "metadata": {
+                    "id": "darkhour-1",
+                    "dataOrigin": {"packageName": "one.aozora.darkhour"},
+                    "lastModifiedTime": "2026-05-01T07:00:00Z",
+                    "recordingMethod": 0,
+                },
+            },
+            {
+                "startTime": "2026-05-01T22:00:00Z",
+                "startZoneOffset": "+03:00",
+                "endTime": "2026-05-02T06:00:00Z",
+                "endZoneOffset": "+03:00",
+                "stages": [],
+                "metadata": {
+                    "id": "fitbit-2",
+                    "dataOrigin": {"packageName": "com.fitbit.FitbitMobile"},
+                    "lastModifiedTime": "2026-05-02T07:00:00Z",
+                    "recordingMethod": 2,
+                },
+            },
+        ],
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def _write_sample_companion(path: Path, source_name: str) -> Path:
+    payload = {
+        "format": "one.aozora.darkhour.ground-truth",
+        "schemaVersion": 1,
+        "sourceFile": source_name,
+        "annotationZone": "Europe/Riga",
+        "interpolation": "linear",
+        "defaultNightDurationHours": 8.0,
+        "controlPoints": [
+            {"date": "2026-05-01", "midpointHour": 4.0, "confidence": "high", "note": "initial anchor"},
+            {"date": "2026-05-05", "midpointHour": 8.0, "nightDurationHours": 9.0, "confidence": "medium"},
+        ],
+        "regimes": [
+            {"startDate": "2026-05-03", "endDate": "2026-05-03", "kind": "gap", "scorable": False},
+            {"startDate": "2026-05-04", "endDate": "2026-05-04", "kind": "ambiguous", "scorable": False, "note": "split"},
+        ],
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def test_load_export_deduplicates_and_scores(tmp_path: Path) -> None:
+    export_path = _write_sample_export(tmp_path / "sample.json")
+    loaded = load_sleep_export(export_path)
+
+    assert loaded.raw_session_count == 3
+    assert len(loaded.sessions) == 2
+    first = loaded.sessions[0]
+    assert first.deep_minutes == 120
+    assert first.light_minutes == 210
+    assert first.rem_minutes == 120
+    assert first.wake_minutes == 30
+    assert first.minutes_asleep == 450
+    assert first.is_main_sleep is True
+    assert first.sleep_score > 0.8
+
+    summary = summarize_export(loaded)
+    assert summary["duplicatesConsolidated"] == 1
+
+
+def test_companion_expansion_and_validation(tmp_path: Path) -> None:
+    export_path = _write_sample_export(tmp_path / "sample.json")
+    comp_path = _write_sample_companion(tmp_path / "sample.ground-truth.json", "sample.json")
+
+    export = load_sleep_export(export_path)
+    companion = load_companion(comp_path)
+    overlay = expand_overlay(companion)
+
+    # May 1, 2, (3 skipped gap), 4 (non-scorable), 5 -> 4 overlay days
+    assert [d.date.isoformat() for d in overlay] == ["2026-05-01", "2026-05-02", "2026-05-04", "2026-05-05"]
+    assert overlay[0].night_start_hour == pytest.approx(0.0)
+    assert overlay[0].night_end_hour == pytest.approx(8.0)
+    assert overlay[0].confidence == "high"
+    assert overlay[2].scorable is False
+    assert overlay[3].night_start_hour == pytest.approx(3.5)
+    assert overlay[3].night_end_hour == pytest.approx(12.5)
+
+    report = validate_companion(companion, export)
+    assert report.ok is True
+    assert report.stats["scorableDays"] == 3
+    assert report.stats["nonScorableDays"] == 1
+
+    roundtrip_path = tmp_path / "rt.ground-truth.json"
+    save_companion(companion, roundtrip_path)
+    assert expand_overlay(load_companion(roundtrip_path)) == overlay
+
+
+def test_renderers_and_cli_smoke(tmp_path: Path) -> None:
+    export_path = _write_sample_export(tmp_path / "sample.json")
+    comp_path = _write_sample_companion(tmp_path / "sample.ground-truth.json", "sample.json")
+    pred_path = tmp_path / "sample.predictions.json"
+    pred_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.circadian-predictions",
+                "schemaVersion": 1,
+                "algorithms": [
+                    {
+                        "id": "csf-v1",
+                        "globalTau": 24.8,
+                        "globalDailyDrift": 0.8,
+                        "days": [
+                            {
+                                "date": "2026-05-01",
+                                "nightStartHour": 0.2,
+                                "nightEndHour": 8.2,
+                                "localTau": 24.8,
+                                "localDrift": 0.8,
+                                "overlayConfidence": 0.85,
+                                "isForecast": False,
+                                "isGap": False,
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    export = load_sleep_export(export_path)
+    companion = load_companion(comp_path)
+
+    ov_png = render_overview_png(export, tmp_path / "overview.png", companion=companion)
+    chunk_png = render_chunk_png(export, date(2026, 5, 1), 5, tmp_path / "chunk.png", companion=companion)
+    table_txt = format_chunk_table(export, date(2026, 5, 1), 5)
+    html_out = render_html_viewer(export, tmp_path / "review.html", companion=companion, prediction_paths=[pred_path])
+
+    assert ov_png.stat().st_size > 500
+    assert chunk_png.stat().st_size > 500
+    assert "2026-05-01" in table_txt
+    html_text = html_out.read_text(encoding="utf-8")
+    assert "csf-v1" in html_text
+    assert "initial anchor" in html_text
+    assert "</script>" in html_text
+
+    # CLI validation exit code 0
+    assert gt_tool.main(["validate", str(comp_path)]) == 0
+    assert gt_tool.main(["info", str(export_path)]) == 0
