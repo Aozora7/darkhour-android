@@ -323,3 +323,81 @@ def test_validator_flags_sustained_consolidated_sleep_miss(tmp_path: Path) -> No
     assert report.stats["consolidatedSleepFit"]["sustainedBiasClusters"] == 1
     assert report.stats["consolidatedSleepFit"]["signedMeanHours"] == pytest.approx(4.0)
     assert any("sustained consolidated-sleep miss" in w.lower() for w in report.warnings)
+
+
+def test_validator_excludes_marathon_rebounds_and_skips_bracketed_gap_drift(tmp_path: Path) -> None:
+    export_path = tmp_path / "gap_and_marathon.json"
+    export_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.health-connect.sleep",
+                "schemaVersion": 1,
+                "exportedAt": "2026-05-20T00:00:00Z",
+                "zoneId": "UTC",
+                "startDate": "2026-05-01",
+                "endDate": "2026-05-15",
+                "sleep": [
+                    {
+                        "startTime": "2026-05-01T00:00:00Z",
+                        "startZoneOffset": "Z",
+                        "endTime": "2026-05-01T08:00:00Z",
+                        "endZoneOffset": "Z",
+                        "stages": [],
+                        "metadata": {"id": "s1", "dataOrigin": {"packageName": "com.fitbit.FitbitMobile"}},
+                    },
+                    # 18-hour marathon rebound sleep off-phase -> must not enter consolidatedSleepFit
+                    {
+                        "startTime": "2026-05-02T10:00:00Z",
+                        "startZoneOffset": "Z",
+                        "endTime": "2026-05-03T04:00:00Z",
+                        "endZoneOffset": "Z",
+                        "stages": [],
+                        "metadata": {"id": "s-marathon", "dataOrigin": {"packageName": "com.fitbit.FitbitMobile"}},
+                    },
+                    {
+                        "startTime": "2026-05-15T00:00:00Z",
+                        "startZoneOffset": "Z",
+                        "endTime": "2026-05-15T08:00:00Z",
+                        "endZoneOffset": "Z",
+                        "stages": [],
+                        "metadata": {"id": "s2", "dataOrigin": {"packageName": "com.fitbit.FitbitMobile"}},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    comp_path = tmp_path / "gap_and_marathon.ground-truth.json"
+    comp_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.ground-truth",
+                "schemaVersion": 1,
+                "sourceFile": "gap_and_marathon.json",
+                "annotationZone": "UTC",
+                "interpolation": "linear",
+                "defaultNightDurationHours": 8.0,
+                "metadata": {
+                    "skillVersion": "1.3.0",
+                    "model": "Test Model (High)",
+                    "createdAt": "2026-05-20",
+                },
+                "controlPoints": [
+                    {"date": "2026-05-01", "midpointHour": 4.0, "confidence": "high"},
+                    {"date": "2026-05-03", "midpointHour": 4.0, "confidence": "high"},
+                    # Large jump across a bracketed 11-day gap (+48h -> clock 04:00) should not emit drift/kink warning
+                    {"date": "2026-05-15", "midpointHour": 52.0, "confidence": "high"},
+                ],
+                "regimes": [
+                    {"startDate": "2026-05-04", "endDate": "2026-05-14", "kind": "gap", "scorable": False},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = validate_companion(load_companion(comp_path), load_sleep_export(export_path))
+    assert report.ok is True
+    assert report.stats["consolidatedSleepFit"]["count"] == 2  # marathon excluded
+    assert report.stats["consolidatedSleepFit"]["absMeanHours"] == pytest.approx(0.0)
+    assert not any("drift" in w.lower() or "kink" in w.lower() for w in report.warnings)

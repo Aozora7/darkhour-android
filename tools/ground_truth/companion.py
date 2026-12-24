@@ -372,7 +372,9 @@ def validate_companion(
             for off in range(span + 1)
             if any(r.kind == "gap" and r.contains(a.date + timedelta(days=off)) for r in companion.regimes)
         )
-        is_gap = gap_days >= span
+        # Control points normally sit on the observed days immediately bracketing a gap regime
+        # (so gap_days == span - 1 for a contiguous interior gap).
+        is_gap = (span >= 2 and gap_days >= span - 1) or gap_days >= span
         segment_is_gap.append(is_gap)
         if is_gap:
             drifts.append(0.0)
@@ -389,7 +391,7 @@ def validate_companion(
         elif drift > 1.8 or drift < -0.8:
             warnings.append(
                 f"High drift {drift:+.2f} h/day between {a.date} and {b.date} over {span}d "
-                f"(verify this is not a behavioral catch-up sprint)"
+                f"(valid if backed by consecutive consolidated sleeps in a scalloped sweep; otherwise verify not a masking sprint)"
             )
 
     # Check sharp short-span slope kinks and sawtooth reversals
@@ -456,13 +458,14 @@ def validate_companion(
                 f"annotationZone ({companion.annotation_zone}) differs from export zoneId ({export.zone_id})"
             )
 
-    # Algorithm-free consolidated-sleep fit check (catches under-fitted straight chords)
+    # Algorithm-free consolidated-sleep fit check (catches under-fitted straight chords;
+    # caps at 12h so 14-23h post-all-nighter rebound marathons do not distort circadian fit).
     consolidated_fit: dict | None = None
     if export is not None and overlay:
         overlay_by_date = {d.date: d for d in overlay if d.scorable}
         residuals: list[tuple[date, float]] = []
         for s in export.sessions:
-            if s.duration_hours < 6.0 or s.sleep_score < 0.70:
+            if not (6.0 <= s.duration_hours <= 12.0) or s.sleep_score < 0.70:
                 continue
             mid_local = (s.start + (s.end - s.start) / 2).astimezone(export.tz)
             mid_d = mid_local.date()

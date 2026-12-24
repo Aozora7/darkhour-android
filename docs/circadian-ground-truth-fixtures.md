@@ -67,7 +67,7 @@ private data.
   `gt_tool.py validate` alongside smoothness diagnostics (control-point spacing,
   high-drift sprints, short-span slope kinks, and sawtooth reversals) and
   algorithm-free consolidated-sleep fit diagnostics (signed bias, median/p90
-  residual vs ≥6h sleeps, and sustained multi-day misses).
+  residual vs normal 6–12h sleeps, and sustained multi-day misses).
 - `controlPoints`: strictly ascending dates with unwrapped `midpointHour`,
   optional `nightDurationHours`, `confidence` (`high` | `medium` | `low`), and
   optional `note`.
