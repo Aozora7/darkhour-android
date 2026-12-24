@@ -1,11 +1,14 @@
 ---
 name: circadian-ground-truth-labeling
+version: "1.0.0"
 description: Label Dark Hour Health Connect sleep JSON exports in /data with disciplined, algorithm-free circadian ground-truth companion files (*.ground-truth.json) using visual actograms and structured daily tables.
 ---
 
-# Circadian Ground-Truth Labeling
+# Circadian Ground-Truth Labeling (v1.0.0)
 
 Use this skill when inspecting a Dark Hour Health Connect sleep export in `/data/*.json` and creating or refining its companion ground-truth file (`<stem>.ground-truth.json`).
+
+Bump `version` in the frontmatter and heading whenever the labeling rubric, schema expectations, or workflow changes meaningfully so companion files record which revision produced them.
 
 ## Non-Negotiable Independence Rule
 
@@ -25,6 +28,11 @@ For an export `data/<name>.json`, write `data/<name>.ground-truth.json`:
   "annotationZone": "Europe/Riga",
   "interpolation": "linear",
   "defaultNightDurationHours": 8.0,
+  "metadata": {
+    "skillVersion": "1.0.0",
+    "model": "<human-readable model name>",
+    "createdAt": "YYYY-MM-DD"
+  },
   "controlPoints": [
     {
       "date": "2026-07-01",
@@ -49,6 +57,10 @@ For an export `data/<name>.json`, write `data/<name>.ground-truth.json`:
 ### Coordinate & Schema Conventions
 
 - `annotationZone`: Use the export's `zoneId` (typically local wall-clock IANA zone like `"Europe/Riga"`).
+- `metadata`: Provenance block — always populate all three fields when producing or updating a companion file:
+  - `skillVersion`: Exact `version` from this skill's frontmatter (currently `"1.0.0"`).
+  - `model`: Human-readable name of the model that produced the labels.
+  - `createdAt`: ISO date (`"YYYY-MM-DD"`) or ISO-8601 timestamp when the file was produced/updated.
 - `midpointHour`: **Unwrapped biological-night midpoint hour** on `date` (`0.0` = local `00:00` of `date`; `+24.0` per full forward free-running revolution; `-24.0` per full backward revolution).
   - Example: a sleep from `2026-07-01 21:00` to `2026-07-02 05:00` has clock midpoint `01:00` on `2026-07-02` (`1.0`, or `25.0`, `49.0`, ... depending on revolution count).
 - `controlPoints`: Must have strictly ascending `date` values (at least 2 points). Place points at real slope/regime bends, start/end boundaries, and clean anchor points every ~10–30 days during steady drift — avoid placing jittery day-to-day points that chase single noisy nights.

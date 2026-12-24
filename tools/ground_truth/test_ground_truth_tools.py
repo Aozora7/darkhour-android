@@ -90,6 +90,11 @@ def _write_sample_companion(path: Path, source_name: str) -> Path:
         "annotationZone": "Europe/Riga",
         "interpolation": "linear",
         "defaultNightDurationHours": 8.0,
+        "metadata": {
+            "skillVersion": "1.0.0",
+            "model": "Test Model",
+            "createdAt": "2026-05-05",
+        },
         "controlPoints": [
             {"date": "2026-05-01", "midpointHour": 4.0, "confidence": "high", "note": "initial anchor"},
             {"date": "2026-05-05", "midpointHour": 8.0, "nightDurationHours": 9.0, "confidence": "medium"},
@@ -143,10 +148,18 @@ def test_companion_expansion_and_validation(tmp_path: Path) -> None:
     assert report.ok is True
     assert report.stats["scorableDays"] == 3
     assert report.stats["nonScorableDays"] == 1
+    assert report.stats["metadata"] == {
+        "skillVersion": "1.0.0",
+        "model": "Test Model",
+        "createdAt": "2026-05-05",
+    }
+    assert not any("metadata" in w.lower() for w in report.warnings)
 
     roundtrip_path = tmp_path / "rt.ground-truth.json"
     save_companion(companion, roundtrip_path)
-    assert expand_overlay(load_companion(roundtrip_path)) == overlay
+    loaded_rt = load_companion(roundtrip_path)
+    assert expand_overlay(loaded_rt) == overlay
+    assert loaded_rt.metadata == companion.metadata
 
 
 def test_renderers_and_cli_smoke(tmp_path: Path) -> None:
@@ -196,6 +209,8 @@ def test_renderers_and_cli_smoke(tmp_path: Path) -> None:
     html_text = html_out.read_text(encoding="utf-8")
     assert "csf-v1" in html_text
     assert "initial anchor" in html_text
+    assert "Test Model" in html_text
+    assert "1.0.0" in html_text
     assert "</script>" in html_text
 
     # CLI validation exit code 0

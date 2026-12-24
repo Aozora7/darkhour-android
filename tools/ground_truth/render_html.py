@@ -158,6 +158,9 @@ def build_viewer_payload(
             "sessions": len(export.sessions),
             "companionFile": companion.path.name if (companion and companion.path) else None,
             "annotationZone": companion.annotation_zone if companion else None,
+            "skillVersion": companion.metadata.skill_version if (companion and companion.metadata) else None,
+            "model": companion.metadata.model if (companion and companion.metadata) else None,
+            "createdAt": companion.metadata.created_at if (companion and companion.metadata) else None,
             "controlPoints": len(companion.control_points) if companion else 0,
             "regimes": len(companion.regimes) if companion else 0,
             "startDate": first_d.isoformat(),
@@ -482,13 +485,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
 
   // Dataset card
-  document.getElementById("datasetSummary").innerHTML = [
+  const datasetRows = [
     ["Span", `${DATA.meta.startDate} → ${DATA.meta.endDate} (${DATA.meta.totalDays}d)`],
     ["Zone", DATA.meta.zoneId],
     ["Sessions", `${DATA.meta.sessions} (from ${DATA.meta.rawSessions} raw)`],
     ["Companion", DATA.meta.companionFile || "(none)"],
     ["Control points", `${DATA.meta.controlPoints} (${DATA.meta.regimes} regimes)`],
-  ].map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join("");
+  ];
+  if (DATA.meta.skillVersion) datasetRows.push(["Skill version", DATA.meta.skillVersion]);
+  if (DATA.meta.model) datasetRows.push(["Labeled by", DATA.meta.model]);
+  if (DATA.meta.createdAt) datasetRows.push(["Produced", DATA.meta.createdAt]);
+  document.getElementById("datasetSummary").innerHTML = datasetRows
+    .map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join("");
 
   // Algorithm toggles
   const algControls = document.getElementById("algControls");

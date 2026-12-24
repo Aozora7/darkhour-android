@@ -26,6 +26,11 @@ private data.
   "annotationZone": "Europe/Riga",
   "interpolation": "linear",
   "defaultNightDurationHours": 8.0,
+  "metadata": {
+    "skillVersion": "1.0.0",
+    "model": "Gemini 2.5 Pro",
+    "createdAt": "2026-12-24"
+  },
   "controlPoints": [
     {
       "date": "2026-07-01",
@@ -54,6 +59,11 @@ private data.
   between consecutive control points, matching regime-transition slope scoring.
 - `defaultNightDurationHours`: default biological-night width (hours, `2..16`,
   default `8.0`) when a control point omits `nightDurationHours`.
+- `metadata`: provenance block recording `skillVersion` (from
+  `.agents/skills/circadian-ground-truth-labeling/SKILL.md`), `model` (model
+  name that produced the file), and `createdAt` (ISO date `YYYY-MM-DD` or
+  ISO-8601 timestamp when the file was produced). Displayed in the HTML
+  inspector and checked by `gt_tool.py validate`.
 - `controlPoints`: strictly ascending dates with unwrapped `midpointHour`,
   optional `nightDurationHours`, `confidence` (`high` | `medium` | `low`), and
   optional `note`.

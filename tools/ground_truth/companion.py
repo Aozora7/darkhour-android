@@ -8,7 +8,7 @@ agree on every day.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 from pathlib import Path
 
@@ -67,6 +67,13 @@ class OverlayDay:
 
 
 @dataclass(frozen=True)
+class CompanionMetadata:
+    skill_version: str | None = None
+    model: str | None = None
+    created_at: str | None = None
+
+
+@dataclass(frozen=True)
 class CompanionGroundTruth:
     path: Path | None
     source_file: str
@@ -75,6 +82,7 @@ class CompanionGroundTruth:
     default_night_duration_hours: float
     control_points: tuple[ControlPoint, ...]
     regimes: tuple[Regime, ...]
+    metadata: CompanionMetadata | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +94,22 @@ class ValidationReport:
     @property
     def ok(self) -> bool:
         return len(self.errors) == 0
+
+
+def _validate_iso_date_or_datetime(value: str, path: Path) -> str:
+    cleaned = value.strip()
+    try:
+        date.fromisoformat(cleaned)
+        return cleaned
+    except ValueError:
+        pass
+    try:
+        datetime.fromisoformat(cleaned[:-1] + "+00:00" if cleaned.endswith("Z") else cleaned)
+        return cleaned
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid metadata.createdAt {value!r} in {path} (expected ISO date YYYY-MM-DD or ISO-8601 timestamp)"
+        ) from exc
 
 
 def lower_confidence(a: str, b: str) -> str:
@@ -163,6 +187,20 @@ def load_companion(path: Path) -> CompanionGroundTruth:
         note = item.get("note")
         regimes.append(Regime(sd, ed, kind, scorable, str(note) if note is not None else None))
 
+    raw_meta = root.get("metadata")
+    metadata: CompanionMetadata | None = None
+    if raw_meta is not None:
+        if not isinstance(raw_meta, dict):
+            raise ValueError(f"'metadata' must be an object in {path}")
+        sv = raw_meta.get("skillVersion")
+        md = raw_meta.get("model")
+        ca = raw_meta.get("createdAt")
+        metadata = CompanionMetadata(
+            skill_version=str(sv).strip() if sv is not None and str(sv).strip() else None,
+            model=str(md).strip() if md is not None and str(md).strip() else None,
+            created_at=_validate_iso_date_or_datetime(str(ca), path) if ca is not None and str(ca).strip() else None,
+        )
+
     return CompanionGroundTruth(
         path=path,
         source_file=source_file,
@@ -171,48 +209,61 @@ def load_companion(path: Path) -> CompanionGroundTruth:
         default_night_duration_hours=default_dur,
         control_points=tuple(cps),
         regimes=tuple(regimes),
+        metadata=metadata,
     )
 
 
 def save_companion(companion: CompanionGroundTruth, out_path: Path) -> None:
-    payload = {
+    payload: dict = {
         "format": GROUND_TRUTH_FORMAT,
         "schemaVersion": GROUND_TRUTH_SCHEMA_VERSION,
         "sourceFile": companion.source_file,
         "annotationZone": companion.annotation_zone,
         "interpolation": companion.interpolation,
         "defaultNightDurationHours": companion.default_night_duration_hours,
-        "controlPoints": [
-            {
-                k: v
-                for k, v in {
-                    "date": cp.date.isoformat(),
-                    "midpointHour": round(cp.midpoint_hour, 4),
-                    "nightDurationHours": round(cp.night_duration_hours, 4)
-                    if cp.night_duration_hours is not None
-                    else None,
-                    "confidence": cp.confidence,
-                    "note": cp.note,
-                }.items()
-                if v is not None
-            }
-            for cp in companion.control_points
-        ],
-        "regimes": [
-            {
-                k: v
-                for k, v in {
-                    "startDate": r.start_date.isoformat(),
-                    "endDate": r.end_date.isoformat(),
-                    "kind": r.kind,
-                    "scorable": r.scorable,
-                    "note": r.note,
-                }.items()
-                if v is not None
-            }
-            for r in companion.regimes
-        ],
     }
+    if companion.metadata is not None:
+        meta_dict = {
+            k: v
+            for k, v in {
+                "skillVersion": companion.metadata.skill_version,
+                "model": companion.metadata.model,
+                "createdAt": companion.metadata.created_at,
+            }.items()
+            if v is not None
+        }
+        if meta_dict:
+            payload["metadata"] = meta_dict
+    payload["controlPoints"] = [
+        {
+            k: v
+            for k, v in {
+                "date": cp.date.isoformat(),
+                "midpointHour": round(cp.midpoint_hour, 4),
+                "nightDurationHours": round(cp.night_duration_hours, 4)
+                if cp.night_duration_hours is not None
+                else None,
+                "confidence": cp.confidence,
+                "note": cp.note,
+            }.items()
+            if v is not None
+        }
+        for cp in companion.control_points
+    ]
+    payload["regimes"] = [
+        {
+            k: v
+            for k, v in {
+                "startDate": r.start_date.isoformat(),
+                "endDate": r.end_date.isoformat(),
+                "kind": r.kind,
+                "scorable": r.scorable,
+                "note": r.note,
+            }.items()
+            if v is not None
+        }
+        for r in companion.regimes
+    ]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, ensure_ascii=False)
@@ -265,6 +316,22 @@ def validate_companion(
         source_path = (companion.path.parent / companion.source_file).resolve()
         if not source_path.is_file():
             errors.append(f"Paired sourceFile not found: {source_path}")
+
+    meta = companion.metadata
+    if meta is None:
+        warnings.append("Missing provenance 'metadata' object (expected skillVersion, model, createdAt)")
+    else:
+        missing_fields = [
+            name
+            for name, val in (
+                ("skillVersion", meta.skill_version),
+                ("model", meta.model),
+                ("createdAt", meta.created_at),
+            )
+            if not val
+        ]
+        if missing_fields:
+            warnings.append(f"Incomplete provenance metadata; missing: {', '.join(missing_fields)}")
 
     overlay = expand_overlay(companion)
     if not overlay:
@@ -330,6 +397,15 @@ def validate_companion(
     )
 
     stats = {
+        "metadata": (
+            {
+                "skillVersion": meta.skill_version,
+                "model": meta.model,
+                "createdAt": meta.created_at,
+            }
+            if meta is not None
+            else None
+        ),
         "controlPoints": len(companion.control_points),
         "regimes": len(companion.regimes),
         "overlayDays": len(overlay),

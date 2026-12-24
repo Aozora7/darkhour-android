@@ -52,6 +52,11 @@ class GroundTruthFixturesTest {
               "annotationZone": "Europe/Riga",
               "interpolation": "linear",
               "defaultNightDurationHours": 8.0,
+              "metadata": {
+                "skillVersion": "1.0.0",
+                "model": "Test Model",
+                "createdAt": "2026-01-10"
+              },
               "controlPoints": [
                 { "date": "2026-01-01", "midpointHour": 6.0, "confidence": "high", "note": "start" },
                 { "date": "2026-01-05", "midpointHour": 10.0, "nightDurationHours": 9.0, "confidence": "medium" },
@@ -74,6 +79,10 @@ class GroundTruthFixturesTest {
         assertEquals(1, dataset.records.size)
         assertEquals(3, dataset.controlPoints.size)
         assertEquals(2, dataset.regimes.size)
+        assertEquals(
+            GroundTruthMetadata(skillVersion = "1.0.0", model = "Test Model", createdAt = "2026-01-10"),
+            dataset.metadata,
+        )
 
         // 7 calendar days minus 1 GAP day (Jan 03) = 6 overlay days
         assertEquals(6, dataset.overlay.size)

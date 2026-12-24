@@ -6,7 +6,9 @@ import one.aozora.darkhour.core.model.SleepRecord
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -73,6 +75,12 @@ data class GroundTruthRegime(
     fun contains(date: LocalDate): Boolean = !date.isBefore(startDate) && !date.isAfter(endDate)
 }
 
+data class GroundTruthMetadata(
+    val skillVersion: String? = null,
+    val model: String? = null,
+    val createdAt: String? = null,
+)
+
 /**
  * Sleep export + companion ground-truth annotation loaded from `/data`.
  */
@@ -84,6 +92,7 @@ data class GroundTruthDataset(
     val overlay: List<GroundTruthOverlayDay>,
     val controlPoints: List<GroundTruthControlPoint>,
     val regimes: List<GroundTruthRegime> = emptyList(),
+    val metadata: GroundTruthMetadata? = null,
 )
 
 data class GroundTruthOverlayDay(
@@ -110,6 +119,7 @@ data class GroundTruthCompanion(
     val defaultNightDurationHours: Double,
     val controlPoints: List<GroundTruthControlPoint>,
     val regimes: List<GroundTruthRegime>,
+    val metadata: GroundTruthMetadata? = null,
 )
 
 object GroundTruthFixtures {
@@ -160,6 +170,7 @@ object GroundTruthFixtures {
             overlay = overlay,
             controlPoints = companion.controlPoints,
             regimes = companion.regimes,
+            metadata = companion.metadata,
         )
     }
 
@@ -231,6 +242,26 @@ object GroundTruthFixtures {
             )
         }.orEmpty()
 
+        val metadata = root.get("metadata")
+            ?.takeIf { it.isJsonObject }
+            ?.asJsonObject
+            ?.let { metaObj ->
+                val createdAt = metaObj.optString("createdAt")?.trim()?.takeIf(String::isNotEmpty)
+                if (createdAt != null) {
+                    val validDate = runCatching { LocalDate.parse(createdAt) }.isSuccess ||
+                        runCatching { Instant.parse(createdAt) }.isSuccess ||
+                        runCatching { OffsetDateTime.parse(createdAt) }.isSuccess
+                    require(validDate) {
+                        "Invalid metadata.createdAt '$createdAt' in $companionPath (expected ISO date or timestamp)"
+                    }
+                }
+                GroundTruthMetadata(
+                    skillVersion = metaObj.optString("skillVersion")?.trim()?.takeIf(String::isNotEmpty),
+                    model = metaObj.optString("model")?.trim()?.takeIf(String::isNotEmpty),
+                    createdAt = createdAt,
+                )
+            }
+
         return GroundTruthCompanion(
             sourceFile = sourceFile,
             annotationZone = annotationZone,
@@ -238,6 +269,7 @@ object GroundTruthFixtures {
             defaultNightDurationHours = defaultDuration,
             controlPoints = controlPoints,
             regimes = regimes,
+            metadata = metadata,
         )
     }
 
