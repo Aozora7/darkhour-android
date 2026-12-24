@@ -128,6 +128,13 @@ def lower_confidence(a: str, b: str) -> str:
     return a if CONFIDENCE_RANK[a] >= CONFIDENCE_RANK[b] else b
 
 
+def _signed_circular_diff(actual_hour: float, expected_hour: float) -> float:
+    diff = ((actual_hour % 24.0) - (expected_hour % 24.0) + 24.0) % 24.0
+    if diff > 12.0:
+        diff -= 24.0
+    return diff
+
+
 def load_companion(path: Path) -> CompanionGroundTruth:
     with open(path, "r", encoding="utf-8") as f:
         root = json.load(f)
@@ -449,6 +456,94 @@ def validate_companion(
                 f"annotationZone ({companion.annotation_zone}) differs from export zoneId ({export.zone_id})"
             )
 
+    # Algorithm-free consolidated-sleep fit check (catches under-fitted straight chords)
+    consolidated_fit: dict | None = None
+    if export is not None and overlay:
+        overlay_by_date = {d.date: d for d in overlay if d.scorable}
+        residuals: list[tuple[date, float]] = []
+        for s in export.sessions:
+            if s.duration_hours < 6.0 or s.sleep_score < 0.70:
+                continue
+            mid_local = (s.start + (s.end - s.start) / 2).astimezone(export.tz)
+            mid_d = mid_local.date()
+            ov_day = overlay_by_date.get(mid_d)
+            if ov_day is None:
+                continue
+            mid_h = mid_local.hour + mid_local.minute / 60.0 + mid_local.second / 3600.0
+            residuals.append((mid_d, _signed_circular_diff(ov_day.midpoint_hour, mid_h)))
+
+        if residuals:
+            residuals.sort(key=lambda item: item[0])
+            signed_vals = [r for _, r in residuals]
+            abs_vals = sorted(abs(r) for r in signed_vals)
+            signed_mean = sum(signed_vals) / len(signed_vals)
+            abs_mean = sum(abs_vals) / len(abs_vals)
+            abs_median = abs_vals[len(abs_vals) // 2]
+            abs_p90 = abs_vals[min(len(abs_vals) - 1, int(len(abs_vals) * 0.9))]
+
+            # Sustained same-sign bias clusters: >=4 consolidated sleeps (<=5d apart) all >2.25h off to same side
+            clusters: list[dict] = []
+            cur_cluster: list[tuple[date, float]] = []
+
+            def flush_cluster() -> None:
+                if len(cur_cluster) >= 4:
+                    mean_r = sum(x[1] for x in cur_cluster) / len(cur_cluster)
+                    clusters.append(
+                        {
+                            "startDate": cur_cluster[0][0].isoformat(),
+                            "endDate": cur_cluster[-1][0].isoformat(),
+                            "sleeps": len(cur_cluster),
+                            "meanSignedErrorHours": round(mean_r, 2),
+                        }
+                    )
+
+            for d_r, err in residuals:
+                if abs(err) > 2.25:
+                    if (
+                        cur_cluster
+                        and (d_r - cur_cluster[-1][0]).days <= 5
+                        and (err * cur_cluster[-1][1] > 0)
+                    ):
+                        cur_cluster.append((d_r, err))
+                    else:
+                        flush_cluster()
+                        cur_cluster = [(d_r, err)]
+                else:
+                    flush_cluster()
+                    cur_cluster = []
+            flush_cluster()
+
+            consolidated_fit = {
+                "count": len(residuals),
+                "signedMeanHours": round(signed_mean, 2),
+                "absMeanHours": round(abs_mean, 2),
+                "absMedianHours": round(abs_median, 2),
+                "p90Hours": round(abs_p90, 2),
+                "sustainedBiasClusters": len(clusters),
+            }
+
+            if len(residuals) >= 20 and abs(signed_mean) > 0.6:
+                warnings.append(
+                    f"Systematic overlay bias vs consolidated >=6h sleeps: signed mean {signed_mean:+.2f}h "
+                    f"(median |err| {abs_median:.2f}h, p90 {abs_p90:.2f}h) — check for under-fitted chords across curvature"
+                )
+            elif len(residuals) >= 20 and abs_median > 1.35:
+                warnings.append(
+                    f"High overlay residual vs consolidated >=6h sleeps: median |err| {abs_median:.2f}h "
+                    f"(p90 {abs_p90:.2f}h)"
+                )
+            for cl in clusters:
+                warnings.append(
+                    f"Sustained consolidated-sleep miss {cl['startDate']}..{cl['endDate']} "
+                    f"({cl['sleeps']} sleeps, mean {cl['meanSignedErrorHours']:+.2f}h) — "
+                    f"add an anchor point on the consolidated band"
+                )
+            if len(spans) >= 10 and median_span is not None and median_span > 22 and (clusters or abs_median > 1.2):
+                warnings.append(
+                    f"Sparse control points (median spacing {median_span}d) with consolidated-sleep misses — "
+                    f"aim for ~2-3 points per 24h revolution (~10-20d apart) to track relative-coordination curvature"
+                )
+
     scorable_days = sum(1 for d in overlay if d.scorable)
     conf_counts = {c: sum(1 for d in overlay if d.confidence == c) for c in VALID_CONFIDENCES}
     revolutions = (
@@ -482,5 +577,6 @@ def validate_companion(
         "shortSegmentsLeq7d": short_segments_leq_7,
         "shortSpanSlopeKinksGeq10": short_kinks,
         "sawtoothReversals": sawtooth_reversals,
+        "consolidatedSleepFit": consolidated_fit,
     }
     return ValidationReport(tuple(errors), tuple(warnings), stats)

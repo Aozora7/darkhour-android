@@ -1,10 +1,10 @@
 ---
 name: circadian-ground-truth-labeling
-version: "1.1.0"
+version: "1.2.0"
 description: Label Dark Hour Health Connect sleep JSON exports in /data with disciplined, algorithm-free circadian ground-truth companion files (*.ground-truth.json) using visual actograms and structured daily tables.
 ---
 
-# Circadian Ground-Truth Labeling (v1.1.0)
+# Circadian Ground-Truth Labeling (v1.2.0)
 
 Use this skill when inspecting a Dark Hour Health Connect sleep export in `/data/*.json` and creating or refining its companion ground-truth file (`<stem>.ground-truth.json`).
 
@@ -29,7 +29,7 @@ For an export `data/<name>.json`, write `data/<name>.ground-truth.json`:
   "interpolation": "linear",
   "defaultNightDurationHours": 8.0,
   "metadata": {
-    "skillVersion": "1.1.0",
+    "skillVersion": "1.2.0",
     "model": "<specific model name and reasoning effort, e.g. Gemini 2.5 Pro (High)>",
     "createdAt": "YYYY-MM-DD"
   },
@@ -58,14 +58,15 @@ For an export `data/<name>.json`, write `data/<name>.ground-truth.json`:
 
 - `annotationZone`: Use the export's `zoneId` (typically local wall-clock IANA zone like `"Europe/Riga"`).
 - `metadata`: Provenance block — always populate all three fields when producing or updating a companion file:
-  - `skillVersion`: Exact `version` from this skill's frontmatter (currently `"1.1.0"`).
-  - `model`: **Specific model name/version and reasoning effort** when known from the agent harness/environment (for example `"Gemini 2.5 Pro (High)"`, `"Claude Opus 4.6 (High)"`, `"GPT-5.4 (Medium)"`). Never write a vague family-only label like `"Gemini"` or `"Claude"` when a specific model variant or effort level is known.
+  - `skillVersion`: Exact `version` from this skill's frontmatter (currently `"1.2.0"`).
+  - `model`: **Specific model name and reasoning effort** when supplied by the harness/environment (preferring a human-readable release name like `"Gemini 2.5 Pro (High)"` or `"Claude Opus 4.6 (High)"` when known, or the exact harness-provided model string + effort level if no public release name is given). Never write a vague family-only string like `"Gemini"` or `"Claude"`.
   - `createdAt`: ISO date (`"YYYY-MM-DD"`) or ISO-8601 timestamp when the file was produced/updated.
 - `midpointHour`: **Unwrapped biological-night midpoint hour** on `date` (`0.0` = local `00:00` of `date`; `+24.0` per full forward free-running revolution; `-24.0` per full backward revolution).
   - Example: a sleep from `2026-07-01 21:00` to `2026-07-02 05:00` has clock midpoint `01:00` on `2026-07-02` (`1.0`, or `25.0`, `49.0`, ... depending on revolution count).
-- `controlPoints`: Must have strictly ascending `date` values (at least 2 points). Place points sparsely to represent the **underlying biological night (Process C)**, not a connect-the-dots trace of every weekend's behavioral sleep timing (Process S + social constraints):
-  - **Target spacing:** Roughly **1 control point every 12–30 days** during steady or gradually modulating drift (~1–3 points per 24h revolution).
-  - **Avoid tight spacing (<10 days):** Only place control points closer than 10 days apart at a genuine, sustained regime boundary (e.g., entering/exiting a multi-week entrainment plateau or an acute travel/schedule phase shift), never to chase individual noisy nights or weekend recovery sleeps.
+- `controlPoints`: Must have strictly ascending `date` values (at least 2 points). Place points to track the **smooth underlying biological night (Process C)** while accurately tracking **relative-coordination curvature** across each cycle:
+  - **Target spacing (the sweet spot):** **~2–3 control points per 24h revolution (~10–20 days apart)** during free-running drift. Typically anchor once in each cycle's **consolidated morning/early-day band** and once in its **consolidated evening/night band**.
+  - **Avoid over-fitting (<10 days):** Do not place points 2–7 days apart to chase noisy individual nights or weekend recovery sleeps.
+  - **Avoid under-fitting (>25 days across a curving cycle):** Do not draw a single straight 30–40 day chord across a whole revolution when morning/midday drift is genuinely slower (`+0.4–0.6 h/d`) and evening/night drift is faster (`+1.1–1.4 h/d`) — a single straight chord will cut across the wave and miss 1–2 week consolidated sleep bands by 3–5 hours.
 - `nightDurationHours`: Optional per control point (defaults to `defaultNightDurationHours`, usually `8.0`). Only override when habitual biological-night duration genuinely shifts for weeks.
 - `confidence`:
   - `"high"`: Clear consolidated main sleep band and unambiguous trajectory.
@@ -73,20 +74,20 @@ For an export `data/<name>.json`, write `data/<name>.ground-truth.json`:
   - `"low"`: Heavy fragmentation, biphasic split, rapid phase jump, or sparse/noisy nights.
 - `regimes`: Optional intervals with `kind` in `free_running | entrained | alarm_truncated | biphasic | transition | ambiguous | gap`.
   - Set `kind: "gap"` and `scorable: false` for multi-day missing-data stretches (omits daily overlay rows cleanly).
-  - Set `scorable: false` on genuinely unidentifiable `ambiguous` stretches so algorithm scoring does not penalize estimators for guessing an unobservable phase.
+  - Tag genuine multi-day biphasic/fragmented crossings (`kind: "biphasic"` or `"ambiguous"`, `scorable: false` when phase is truly unobservable) rather than leaving 90%+ of a noisy history as undifferentiated `high` confidence.
 
 ## Chronobiological Labeling Rubric
 
-1. **Smooth biological continuity (Process C, not behavioral jitter):**
-   - Intrinsic human circadian period ($\tau$) changes gradually on the timescale of weeks, not every 5 days. Typical free-running drift is `+0.3` to `+1.5 h/day` (or near `0.0 h/day` when entrained).
-   - **No sawtooth staircasing:** Never create alternating `slow plateau (+0.1–0.4 h/d)` → `catch-up sprint (+1.7–2.2 h/d)` → `slow plateau` corners every cycle. If you find yourself needing a `+1.8–2.1 h/d` sprint over 3–7 days to reconnect with consolidated sleep, that is a strong diagnostic signal that the preceding slow segment over-anchored to behavioral masking and should be straightened/smoothed.
-   - Real **relative coordination** (PRC modulation as biological night crosses solar day/night) produces gentle, broad curvature across weeks — not sharp `|Δdrift| ≥ 1.0 h/day` polygon kinks over 4–7 day spans.
-   - Any segment exceeding `+1.8 h/day` or `< -0.8 h/day` requires strong multi-day consolidated evidence and an explicit `note` explaining why (e.g., acute schedule/light shift or travel).
+1. **Smooth biological continuity + relative coordination (neither sawtooth nor rigid chord):**
+   - Intrinsic human circadian period ($\tau$) changes gradually across weeks. In non-24 rhythms, **relative coordination** (PRC modulation by solar light and social schedule) naturally slows drift somewhat when biological night sits in solar night/morning (`~+0.4–0.7 h/day`) and speeds it up when biological night sweeps through evening/night (`~+1.0–1.4 h/day`).
+   - Capture that broad, gentle curvature with ~2–3 control points per revolution (~10–20 days apart) so the ribbon stays centered on **every sustained consolidated ≥6h sleep band** (within ~1h visually).
+   - **No sawtooth staircasing:** Never create alternating `slow plateau (+0.1–0.4 h/d)` → `catch-up sprint (+1.7–2.2 h/d)` → `slow plateau` corners over 3–7 day spans. If you need a `+1.8–2.1 h/d` sprint to reconnect with consolidated sleep, smooth the preceding segment.
+   - Any segment exceeding `+1.8 h/day` or `< -0.8 h/day` requires strong multi-day consolidated evidence and an explicit `note`.
 2. **Distinguish mild morning alarm walls from full daytime work-window masking:**
-   - **Mild morning alarm truncation:** Weekday sleeps end sharply at a vertical wall (e.g., `08:00–09:00`) while sleep onset still drifts normally and weekends extend 2–3h later (`alarm_truncated`). Here, weekend sleeps help reveal the un-truncated midpoint.
-   - **Full daytime work-window crossing (`09:00–18:00`):** When biological night sweeps across daytime work hours, weekdays split into pre-work morning sleep (`04:00–09:00`) and post-work evening sleep (`18:00–23:00`). Because of accumulated sleep debt, **weekend recovery sleeps often start early (`05:00–16:00`) even while the internal clock has already drifted further into midday/afternoon**.
-   - **Critical rule for daytime crossings:** Do **not** pull the circadian line vertically down to pin every weekend recovery sleep and then sprint at `+2.0 h/day` once evening sleep resumes. Instead, **bridge smoothly** from the last consolidated pre-crossing morning band to the first consolidated post-crossing evening/night band at a physiologically smooth slope, mark the crossing `confidence: "medium"` or `"low"`, and tag chaotic multi-week splits `kind: "ambiguous", scorable: false` when phase is truly unidentifiable.
-   - Only label a genuine multi-week hold/entrainment (`drift ≈ 0..0.3 h/d`) when the consolidated band genuinely stays held across ≥ 2–3 weeks **without** requiring an unphysical catch-up sprint afterward.
+   - **Mild morning alarm truncation:** Weekday sleeps end sharply at a vertical wall (e.g., `08:00–09:00`) while sleep onset drifts slowly and consolidated morning sleeps stay clearly centered around `04:00–10:00` (`alarm_truncated`). Anchor smoothly through the true band (accounting for the truncated right edge using weekend extensions), rather than letting a 35-day chord fly 4 hours to the right into empty afternoon space.
+   - **Full daytime work-window crossing (`09:00–18:00`):** When biological night sweeps across daytime work hours, weekdays split into pre-work morning sleep (`04:00–09:00`) and post-work evening sleep (`18:00–23:00`), while weekend recovery sleeps may start early (`05:00–16:00`) due to sleep debt.
+   - **Rule for daytime crossings:** Bridge smoothly from the last consolidated pre-crossing morning band to the first consolidated post-crossing evening/night band without a sharp `+2.0 h/day` catch-up kink. Record a `regime` (`biphasic` or `alarm_truncated`, or `ambiguous` with `scorable: false` if chaotic) and use `medium`/`low` confidence where local phase is masked.
+   - Only label a genuine multi-week hold/entrainment (`drift ≈ 0..0.3 h/d`) when the consolidated band genuinely stays held across ≥ 2–3 weeks without requiring an unphysical catch-up sprint afterward.
 3. **Separate core biological night from compensatory naps:** Short `<3h` daytime sessions opposite the main diagonal are usually homeostatic recovery naps, not phase jumps.
 4. **Use sleep stages as secondary cues (not gospel):**
    - Late biological night (near CBTmin) typically carries higher REM density (`R%`, magenta top sub-band).
@@ -122,8 +123,8 @@ uv run tools/ground_truth/gt_tool.py chunk data/<export>.json \
 ```
 
 For each chunk:
-1. Read **both** the rendered PNG (for 2D diagonals, weekday walls, and splits) and the text table (for exact local hours, duration, midpoint, score, and W/R/D%).
-2. Anchor control points primarily on **consolidated, unmasked sleep stretches** (~12–30 days apart), bridging smoothly across daytime work-window splits rather than chasing individual weekend recovery sleeps.
+1. Read **both** the rendered PNG (for 2D diagonals, relative-coordination curvature, weekday walls, and splits) and the text table (for exact local hours, duration, midpoint, score, and W/R/D%).
+2. Anchor control points primarily on **consolidated, unmasked sleep stretches** (~10–20 days apart, ~2–3 per revolution), capturing real gentle curvature without chasing single-night scatter.
 3. **Mandatory visual self-verification pass:** Re-render the same chunk with `--gt`:
    ```sh
    uv run tools/ground_truth/gt_tool.py chunk data/<export>.json \
@@ -131,10 +132,9 @@ For each chunk:
      --gt data/<export>.ground-truth.json \
      --out-png build/reports/gt-work/chunk_01_check.png
    ```
-   Inspect `chunk_01_check.png`. Specifically check for:
-   - Visible 0.5–1.5h systematic bias on consolidated sleeps,
-   - Sawtooth bends (vertical stall → sharp sprint) around daytime crossings,
-   - Unnecessary closely spaced control points (<10 days apart) that can be removed without losing accuracy on consolidated sleep.
+   Inspect `chunk_01_check.png`. Specifically check for BOTH failure modes:
+   - **Under-fitting:** Any multi-day stretch of consolidated ≥6h blue sleep bars sitting >2h off-center from the orange ribbon (e.g., straight chord flying into empty space across relative-coordination curvature).
+   - **Over-fitting:** Sawtooth bends (vertical stall → sharp `+1.9 h/day` sprint) or tightly spaced (<10d) points chasing weekend recovery noise.
 
 ### 4. Validate & Macro-Check Full History
 ```sh
@@ -143,7 +143,12 @@ uv run tools/ground_truth/gt_tool.py overview data/<export>.json \
   --gt data/<export>.ground-truth.json \
   --out build/reports/gt-work/overview_check.png
 ```
-Resolve all validation errors and **seriously audit smoothness warnings** (`medianSpanDays`, `slopeKinksGeq10ShortSpan`, `sawtoothReversals`, high-drift sprints `> 1.8 h/day`, generic `metadata.model`). Refine over-fitted stretches until the trajectory is physiologically smooth and passes cleanly. Inspect `overview_check.png` to verify global seam continuity across all years.
+Resolve all validation errors and **audit BOTH sides of `validate` output**:
+- **Smoothness:** `medianSpanDays` (ideally ~10–20d), `shortSpanSlopeKinksGeq10`, `sawtoothReversals`, and high-drift sprints (`> 1.8 h/day`).
+- **Consolidated-sleep fit:** `consolidatedSleepFit` (`|signedMeanHours| <= 0.5h`, `absMedianHours <= 1.2h`, and **zero sustained bias clusters** where ≥4 consolidated sleeps all sit >2.25h off to one side).
+- **Provenance:** specific `metadata.model` with reasoning effort when known.
+
+Refine any flagged stretches visually until `validate` is clean and `overview_check.png` tracks every consolidated sleep band across all years.
 
 ### 5. Generate Human Review Report (After Labeling Is Complete)
 Optionally export `:core` algorithm predictions for side-by-side comparison and generate the interactive HTML viewer:

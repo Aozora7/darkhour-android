@@ -254,3 +254,72 @@ def test_validator_flags_generic_model_and_sawtooth_kinks(tmp_path: Path) -> Non
     assert any("sharp short-span slope kink" in w.lower() for w in report.warnings)
     assert report.stats["shortSpanSlopeKinksGeq10"] == 2
     assert report.stats["sawtoothReversals"] == 1
+
+
+def test_validator_flags_sustained_consolidated_sleep_miss(tmp_path: Path) -> None:
+    sleeps = []
+    for day_offset in range(6):
+        # Consolidated 8h sleeps centered at 04:00 local (+03:00 -> 01:00Z midpoint)
+        st_day = f"2026-05-{day_offset + 1:02d}"
+        en_day = f"2026-05-{day_offset + 2:02d}"
+        sleeps.append(
+            {
+                "startTime": f"{st_day}T21:00:00Z",
+                "startZoneOffset": "+03:00",
+                "endTime": f"{en_day}T05:00:00Z",
+                "endZoneOffset": "+03:00",
+                "stages": [],
+                "metadata": {
+                    "id": f"s-{day_offset}",
+                    "dataOrigin": {"packageName": "com.fitbit.FitbitMobile"},
+                    "lastModifiedTime": f"{en_day}T06:00:00Z",
+                    "recordingMethod": 2,
+                },
+            }
+        )
+    export_path = tmp_path / "steady.json"
+    export_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.health-connect.sleep",
+                "schemaVersion": 1,
+                "exportedAt": "2026-05-10T00:00:00Z",
+                "zoneId": "Europe/Riga",
+                "startDate": "2026-05-01",
+                "endDate": "2026-05-08",
+                "sleep": sleeps,
+            }
+        ),
+        encoding="utf-8",
+    )
+    comp_path = tmp_path / "steady.ground-truth.json"
+    # Overlay placed 4 hours too late (08:00 instead of 04:00)
+    comp_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.ground-truth",
+                "schemaVersion": 1,
+                "sourceFile": "steady.json",
+                "annotationZone": "Europe/Riga",
+                "interpolation": "linear",
+                "defaultNightDurationHours": 8.0,
+                "metadata": {
+                    "skillVersion": "1.2.0",
+                    "model": "Test Model (High)",
+                    "createdAt": "2026-05-10",
+                },
+                "controlPoints": [
+                    {"date": "2026-05-01", "midpointHour": 8.0, "confidence": "high"},
+                    {"date": "2026-05-08", "midpointHour": 8.0, "confidence": "high"},
+                ],
+                "regimes": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = validate_companion(load_companion(comp_path), load_sleep_export(export_path))
+    assert report.ok is True
+    assert report.stats["consolidatedSleepFit"]["sustainedBiasClusters"] == 1
+    assert report.stats["consolidatedSleepFit"]["signedMeanHours"] == pytest.approx(4.0)
+    assert any("sustained consolidated-sleep miss" in w.lower() for w in report.warnings)
