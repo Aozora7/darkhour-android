@@ -24,6 +24,7 @@ import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.MAX_FORECAST_DAYS
 import kotlin.time.Duration.Companion.milliseconds
 
 @Immutable
@@ -170,12 +171,44 @@ internal fun rememberDarkHourAppState(input: DarkHourAppStateInput): DarkHourApp
             BuildConfig.DEBUG,
         )
     }
+    var isForecastMode by remember { mutableStateOf(false) }
     val derivedAnalysis = rememberDerivedSleepAnalysis(
         displayRecords = displayRecords,
         analysisRecords = analysisRecords,
         settings = userState.appSettings.settings,
         developerState = developerSession.state,
+        forecastDaysOverride = if (isForecastMode) MAX_FORECAST_DAYS else null,
     )
+    LaunchedEffect(derivedAnalysis.canEnterForecastMode) {
+        if (!derivedAnalysis.canEnterForecastMode && isForecastMode) {
+            isForecastMode = false
+        }
+    }
+    val currentSettings by rememberUpdatedState(userState.appSettings.settings)
+    val currentCanEnterForecastMode by rememberUpdatedState(derivedAnalysis.canEnterForecastMode)
+    val onEnterForecastMode = remember {
+        {
+            if (currentCanEnterForecastMode) {
+                isForecastMode = true
+            }
+        }
+    }
+    val onCancelForecastMode = remember {
+        {
+            isForecastMode = false
+        }
+    }
+    val onCommitForecastMode = remember(userState.appSettings.onSettingsChange) {
+        { forecastDays: Int ->
+            val clamped = forecastDays.coerceIn(0, MAX_FORECAST_DAYS)
+            if (clamped != currentSettings.forecastDays) {
+                userState.appSettings.onSettingsChange(
+                    currentSettings.copy(forecastDays = clamped),
+                )
+            }
+            isForecastMode = false
+        }
+    }
     val actogramDisplay = rememberActogramDisplayState(
         records = derivedAnalysis.displayRecords,
         analysis = derivedAnalysis.actogramAnalysis,
@@ -184,6 +217,13 @@ internal fun rememberDarkHourAppState(input: DarkHourAppStateInput): DarkHourApp
         scheduleEntries = userState.schedule.entries,
         recordMetadata = input.recordMetadata,
         onOptionsChange = userState.onOptionsChange,
+        isForecastMode = isForecastMode,
+        canEnterForecastMode = derivedAnalysis.canEnterForecastMode,
+        forecastBaseDate = derivedAnalysis.forecastBaseDate,
+        layoutForecastDays = derivedAnalysis.layoutForecastDays,
+        onEnterForecastMode = onEnterForecastMode,
+        onCommitForecastMode = onCommitForecastMode,
+        onCancelForecastMode = onCancelForecastMode,
     )
     val statsAllRecords = input.healthConnect.statsAllRecords?.withDeveloperAnalysisRecords(
         developerSession.injectedRecords,

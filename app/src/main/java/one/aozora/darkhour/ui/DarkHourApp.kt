@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -139,21 +140,27 @@ fun DarkHourApp(
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { DestinationItems.size })
     val scope = rememberCoroutineScope()
+    val navigationEnabled = !appState.actogramDisplay.isForecastMode
+    val currentNavigationEnabled by rememberUpdatedState(navigationEnabled)
 
     val selectDestination = remember(pagerState, scope) {
         { index: Int ->
-            scope.launch { pagerState.animateScrollToPage(index) }
+            if (currentNavigationEnabled) {
+                scope.launch { pagerState.animateScrollToPage(index) }
+            }
             Unit
         }
     }
 
     val editScheduleEntry = remember(appState.schedule.onEditEntry, selectDestination) {
         { entryId: Long ->
-            appState.schedule.onEditEntry(entryId)
-            val scheduleIndex = DestinationItems.indexOfFirst {
-                it.destination == DarkHourDestination.SCHEDULE
+            if (currentNavigationEnabled) {
+                appState.schedule.onEditEntry(entryId)
+                val scheduleIndex = DestinationItems.indexOfFirst {
+                    it.destination == DarkHourDestination.SCHEDULE
+                }
+                if (scheduleIndex >= 0) selectDestination(scheduleIndex)
             }
-            if (scheduleIndex >= 0) selectDestination(scheduleIndex)
         }
     }
 
@@ -186,10 +193,11 @@ fun DarkHourApp(
                             AppNavigationRail(
                                 selectedIndex = pagerState.currentPage,
                                 onSelected = selectDestination,
+                                enabled = navigationEnabled,
                             )
                             AppPager(
                                 pagerState = pagerState,
-                                userScrollEnabled = !pagerScrollBlocked,
+                                userScrollEnabled = !pagerScrollBlocked && navigationEnabled,
                                 onTransformingChange = onTransformingChange,
                                 modifier = Modifier
                                     .weight(1f)
@@ -211,12 +219,13 @@ fun DarkHourApp(
                                     selectedIndex = pagerState.currentPage,
                                     pagerState = pagerState,
                                     onSelected = selectDestination,
+                                    enabled = navigationEnabled,
                                 )
                             },
                         ) { padding ->
                             AppPager(
                                 pagerState = pagerState,
-                                userScrollEnabled = !pagerScrollBlocked,
+                                userScrollEnabled = !pagerScrollBlocked && navigationEnabled,
                                 onTransformingChange = onTransformingChange,
                                 modifier = Modifier.padding(padding),
                             )

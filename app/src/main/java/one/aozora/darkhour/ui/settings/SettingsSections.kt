@@ -55,7 +55,7 @@ internal fun AnalysisSettingsSection(
                     onSettingsChange(settings.copy(forecastDays = updatedDays))
                 }
             },
-            valueRange = 0f..30f,
+            valueRange = 0f..MAX_FORECAST_DAYS.toFloat(),
         )
     }
 }

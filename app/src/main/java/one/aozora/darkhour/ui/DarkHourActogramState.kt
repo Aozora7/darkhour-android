@@ -11,6 +11,7 @@ import one.aozora.darkhour.ui.actogram.ActogramLayout
 import one.aozora.darkhour.ui.actogram.ActogramLayoutEngine
 import one.aozora.darkhour.ui.actogram.ActogramTimeScale
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
+import java.time.LocalDate
 
 @Composable
 internal fun rememberActogramDisplayState(
@@ -21,6 +22,13 @@ internal fun rememberActogramDisplayState(
     scheduleEntries: List<ScheduleEntry>,
     recordMetadata: Map<Long, SleepRecordDisplayMetadata>,
     onOptionsChange: (ActogramDisplayOptions) -> Unit,
+    isForecastMode: Boolean = false,
+    canEnterForecastMode: Boolean = false,
+    forecastBaseDate: LocalDate? = null,
+    layoutForecastDays: Int = 0,
+    onEnterForecastMode: () -> Unit = {},
+    onCommitForecastMode: (Int) -> Unit = {},
+    onCancelForecastMode: () -> Unit = {},
 ): ActogramDisplayState {
     val rowHours = actogramRowHours(options, analysis.globalTau)
     val baseLayout = remember(records, analysis.days, hideForecastTail, rowHours) {
@@ -47,6 +55,13 @@ internal fun rememberActogramDisplayState(
         options = options,
         onOptionsChange = onOptionsChange,
         recordMetadata = recordMetadata,
+        isForecastMode = isForecastMode,
+        canEnterForecastMode = canEnterForecastMode,
+        forecastBaseDate = forecastBaseDate,
+        layoutForecastDays = layoutForecastDays,
+        onEnterForecastMode = onEnterForecastMode,
+        onCommitForecastMode = onCommitForecastMode,
+        onCancelForecastMode = onCancelForecastMode,
     )
 }
 

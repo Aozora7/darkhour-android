@@ -263,6 +263,33 @@ private fun ActogramDetailsCircadianPreview() {
     }
 }
 
+@LightDarkPreviews
+@Composable
+private fun ActogramForecastModeControlsPreview() {
+    DarkHourTheme {
+        Surface {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                ActogramPullToForecastIndicator(
+                    progress = 0.65f,
+                    isThresholdReached = false,
+                )
+                ActogramPullToForecastIndicator(
+                    progress = 1f,
+                    isThresholdReached = true,
+                )
+                ActogramForecastModeBar(
+                    visibleForecastDays = 14,
+                    onCancel = {},
+                    onCommit = {},
+                )
+            }
+        }
+    }
+}
+
 private fun previewSleepRecords(): List<SleepRecord> {
     val startDate = LocalDate.of(2026, 6, 1)
     return (0 until 15).map { dayIndex ->

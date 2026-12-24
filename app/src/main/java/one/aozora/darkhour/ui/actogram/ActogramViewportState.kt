@@ -58,6 +58,17 @@ internal class ActogramViewportState(
         return oldOffset - scrollOffsetPx
     }
 
+    fun snapScrollOffset(
+        offsetPx: Float,
+        maxScrollOffsetPx: Float,
+        markUserScrolled: Boolean = true,
+    ) {
+        if (markUserScrolled) {
+            userScrolledFromInitialPosition = true
+        }
+        scrollOffsetPx = offsetPx.coerceIn(0f, maxScrollOffsetPx)
+    }
+
     fun beginTransform() {
         isTransforming = true
     }

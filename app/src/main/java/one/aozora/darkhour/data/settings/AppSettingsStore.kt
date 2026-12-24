@@ -10,6 +10,7 @@ import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.schedule.normalizeScheduleExclusions
 import one.aozora.darkhour.ui.settings.AppSettings
 import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
+import one.aozora.darkhour.ui.settings.MAX_FORECAST_DAYS
 import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -33,7 +34,7 @@ class AppSettingsStore(context: Context) {
     fun write(settings: AppSettings) {
         preferences.edit {
             putBoolean(INCLUDE_NAPS_KEY, settings.includeNaps)
-                .putInt(FORECAST_DAYS_KEY, settings.forecastDays.coerceIn(0, 30))
+                .putInt(FORECAST_DAYS_KEY, settings.forecastDays.coerceIn(0, MAX_FORECAST_DAYS))
                 .putBoolean(USE_ISO_DATE_TIME_KEY, settings.useIsoDateTime)
                 .putString(THEME_MODE_KEY, settings.themeMode.name)
                 .putBoolean(
@@ -141,7 +142,7 @@ private fun SharedPreferences.readAppSettings(): AppSettings {
     val defaults = AppSettings()
     return AppSettings(
         includeNaps = getBoolean(INCLUDE_NAPS_KEY, defaults.includeNaps),
-        forecastDays = getInt(FORECAST_DAYS_KEY, defaults.forecastDays).coerceIn(0, 30),
+        forecastDays = getInt(FORECAST_DAYS_KEY, defaults.forecastDays).coerceIn(0, MAX_FORECAST_DAYS),
         useIsoDateTime = getBoolean(USE_ISO_DATE_TIME_KEY, defaults.useIsoDateTime),
         themeMode = getEnum(THEME_MODE_KEY, defaults.themeMode),
         historyAccessCalloutDismissed = getBoolean(

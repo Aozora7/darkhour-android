@@ -1,5 +1,6 @@
 package one.aozora.darkhour.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +49,21 @@ internal fun AppNavigationBar(
     selectedIndex: Int,
     pagerState: PagerState,
     onSelected: (Int) -> Unit,
+    enabled: Boolean = true,
 ) {
+    val selectedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.65f,
+        label = "navSelectedAlpha",
+    )
+    val unselectedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 0.7f else 0.22f,
+        label = "navUnselectedAlpha",
+    )
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.35f,
+        label = "navIndicatorAlpha",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -81,12 +97,14 @@ internal fun AppNavigationBar(
             ) {
                 DestinationItems.forEachIndexed { index, item ->
                     val selected = selectedIndex == index
+                    val itemAlpha = if (selected) selectedAlpha else unselectedAlpha
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .selectable(
                                 selected = selected,
+                                enabled = enabled,
                                 onClick = { onSelected(index) },
                                 role = Role.Tab,
                             )
@@ -100,7 +118,7 @@ internal fun AppNavigationBar(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 4.dp)
-                                    .alpha(if (selected) 1f else 0.7f),
+                                    .alpha(itemAlpha),
                             ) {
                                 AppNavigationIcon(item = item, selected = selected)
                                 Spacer(Modifier.height(2.dp))
@@ -110,7 +128,7 @@ internal fun AppNavigationBar(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.alpha(if (selected) 1f else 0.7f),
+                                modifier = Modifier.alpha(itemAlpha),
                             ) {
                                 AppNavigationIcon(item = item, selected = selected)
                                 Spacer(Modifier.width(8.dp))
@@ -137,6 +155,7 @@ internal fun AppNavigationBar(
                     }
                     .width(itemWidth)
                     .height(3.dp)
+                    .alpha(indicatorAlpha)
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
@@ -184,19 +203,33 @@ private fun AppNavigationLabel(
 internal fun AppNavigationRail(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
+    enabled: Boolean = true,
 ) {
+    val selectedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.65f,
+        label = "railSelectedAlpha",
+    )
+    val unselectedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.24f,
+        label = "railUnselectedAlpha",
+    )
+
     NavigationRail(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.testTag("navigation_rail"),
     ) {
         DestinationItems.forEachIndexed { index, item ->
+            val selected = selectedIndex == index
             NavigationRailItem(
-                selected = selectedIndex == index,
+                selected = selected,
+                enabled = enabled,
                 onClick = { onSelected(index) },
                 icon = { Icon(item.icon, contentDescription = null) },
                 label = { Text(item.destination.label) },
-                modifier = Modifier.testTag("destination_${item.destination.name.lowercase()}"),
+                modifier = Modifier
+                    .alpha(if (selected) selectedAlpha else unselectedAlpha)
+                    .testTag("destination_${item.destination.name.lowercase()}"),
             )
         }
     }

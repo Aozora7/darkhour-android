@@ -22,6 +22,7 @@ import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.actogram.ActogramLayout
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
+import java.time.LocalDate
 
 @Immutable
 data class SleepAnalysisState(
@@ -42,6 +43,13 @@ data class ActogramDisplayState(
     val options: ActogramDisplayOptions,
     val onOptionsChange: (ActogramDisplayOptions) -> Unit,
     val recordMetadata: Map<Long, SleepRecordDisplayMetadata> = emptyMap(),
+    val isForecastMode: Boolean = false,
+    val canEnterForecastMode: Boolean = false,
+    val forecastBaseDate: LocalDate? = null,
+    val layoutForecastDays: Int = 0,
+    val onEnterForecastMode: () -> Unit = {},
+    val onCommitForecastMode: (Int) -> Unit = {},
+    val onCancelForecastMode: () -> Unit = {},
 )
 
 /** Session-only debug tuning. This deliberately has no persistence boundary. */

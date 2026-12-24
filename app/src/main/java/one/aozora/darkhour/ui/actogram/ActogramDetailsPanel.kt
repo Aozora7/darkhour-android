@@ -56,7 +56,7 @@ internal fun ActogramDetailsPanel(
     selection: ActogramSelection,
     sleepMetadata: SleepRecordDisplayMetadata? = null,
     useIsoDateTime: Boolean,
-    onEditScheduleEntry: (Long) -> Unit,
+    onEditScheduleEntry: ((Long) -> Unit)?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -382,7 +382,7 @@ private fun ScheduleDetails(
     selection: ActogramSelection.Schedule,
     use24HourTime: Boolean,
     useIsoDateTime: Boolean,
-    onEditScheduleEntry: (Long) -> Unit,
+    onEditScheduleEntry: ((Long) -> Unit)?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(
@@ -420,13 +420,15 @@ private fun ScheduleDetails(
                 )
             }
         }
-        Button(
-            onClick = { onEditScheduleEntry(selection.entry.id) },
-            modifier = Modifier.align(Alignment.End),
-        ) {
-            Icon(Icons.Outlined.Edit, contentDescription = null)
-            Spacer(Modifier.size(8.dp))
-            Text("Edit")
+        if (onEditScheduleEntry != null) {
+            Button(
+                onClick = { onEditScheduleEntry(selection.entry.id) },
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Icon(Icons.Outlined.Edit, contentDescription = null)
+                Spacer(Modifier.size(8.dp))
+                Text("Edit")
+            }
         }
     }
 }

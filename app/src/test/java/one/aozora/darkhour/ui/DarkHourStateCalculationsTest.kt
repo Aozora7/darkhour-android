@@ -59,6 +59,29 @@ class DarkHourStateCalculationsTest {
     }
 
     @Test
+    fun forecastBaseDateResolvesFromForecastOrObservedDays() {
+        val observed = one.aozora.darkhour.core.circadian.CircadianDay(
+            date = LocalDate.of(2026, 6, 15),
+            nightStartHour = 23.0,
+            nightEndHour = 7.0,
+            confidenceScore = 0.85,
+            confidence = one.aozora.darkhour.core.circadian.CircadianConfidence.HIGH,
+            localTau = 24.5,
+            localDrift = 0.5,
+            isForecast = false,
+            isGap = false,
+        )
+        val forecast = observed.copy(
+            date = LocalDate.of(2026, 6, 16),
+            isForecast = true,
+        )
+
+        assertEquals(null, emptyList<one.aozora.darkhour.core.circadian.CircadianDay>().forecastBaseDate())
+        assertEquals(LocalDate.of(2026, 6, 15), listOf(observed).forecastBaseDate())
+        assertEquals(LocalDate.of(2026, 6, 15), listOf(observed, forecast).forecastBaseDate())
+    }
+
+    @Test
     fun actogramRowHoursFollowSelectedTimeScale() {
         assertEquals(24.0, actogramRowHours(ActogramDisplayOptions(), globalTau = 25.2), 0.0)
         assertEquals(

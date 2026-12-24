@@ -24,15 +24,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import one.aozora.darkhour.BuildConfig
 import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HistoryPermissionState
@@ -50,7 +57,10 @@ fun ActogramScreen(
     modifier: Modifier = Modifier,
 ) {
     val actogramDisplay = LocalActogramDisplay.current
-    val (layout, options, onOptionsChange) = actogramDisplay
+    val layout = actogramDisplay.layout
+    val options = actogramDisplay.options
+    val onOptionsChange = actogramDisplay.onOptionsChange
+    val isForecastMode = actogramDisplay.isForecastMode
     val (settings, onSettingsChange) = LocalAppSettings.current
     val schedule = LocalScheduleState.current
     val healthConnect = LocalHealthConnectState.current
@@ -71,6 +81,23 @@ fun ActogramScreen(
     var showOptions by remember { mutableStateOf(false) }
     var showDeveloperTools by remember { mutableStateOf(false) }
     var selection by remember(layout) { mutableStateOf<ActogramSelection?>(null) }
+    var visibleForecastDays by remember(settings.forecastDays, isForecastMode) {
+        mutableIntStateOf(settings.forecastDays)
+    }
+
+    val backDispatcherOwner = LocalNavigationEventDispatcherOwner.current
+    val forecastBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    if (backDispatcherOwner != null) {
+        NavigationBackHandler(
+            state = forecastBackState,
+            isBackEnabled = isForecastMode,
+            onBackCompleted = actogramDisplay.onCancelForecastMode,
+        )
+    }
+    val backProgress = (forecastBackState.transitionState as? NavigationEventTransitionState.InProgress)
+        ?.latestEvent
+        ?.progress
+        ?: 0f
 
     val colors = DarkHourTheme.colors
     Column(modifier = modifier.fillMaxSize().background(colors.actogramBackground)) {
@@ -85,6 +112,13 @@ fun ActogramScreen(
                 onTransformingChange = onTransformingChange,
                 reservedLeftAxisWidth = 40.dp,
                 dayHighlights = settings.dayHighlights,
+                isForecastMode = isForecastMode,
+                canEnterForecastMode = actogramDisplay.canEnterForecastMode,
+                forecastBaseDate = actogramDisplay.forecastBaseDate,
+                layoutForecastDays = actogramDisplay.layoutForecastDays,
+                savedForecastDays = settings.forecastDays,
+                onEnterForecastMode = actogramDisplay.onEnterForecastMode,
+                onVisibleForecastDaysChange = { visibleForecastDays = it },
                 modifier = Modifier.fillMaxSize().testTag("actogram_canvas"),
             )
             Box(
@@ -111,7 +145,7 @@ fun ActogramScreen(
                     )
                 }
             }
-            if (BuildConfig.DEBUG) {
+            if (BuildConfig.DEBUG && !isForecastMode) {
                 SmallFloatingActionButton(
                     onClick = { showDeveloperTools = true },
                     modifier = Modifier
@@ -125,6 +159,7 @@ fun ActogramScreen(
                 }
             }
             if (
+                !isForecastMode &&
                 healthConnect.dataRange.extendsBeyondDefaultPeriod &&
                 healthConnect.historyPermissionState == HistoryPermissionState.AVAILABLE_NOT_GRANTED &&
                 !settings.historyAccessCalloutDismissed
@@ -141,6 +176,34 @@ fun ActogramScreen(
                         .align(Alignment.TopCenter)
                         .padding(horizontal = 12.dp, vertical = 36.dp)
                         .testTag("actogram_history_callout"),
+                )
+            }
+            val forecastBarAtTop = options.order == ActogramOrder.OLDEST_FIRST
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isForecastMode,
+                enter = slideInVertically(initialOffsetY = { if (forecastBarAtTop) -it else it }) +
+                    fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { if (forecastBarAtTop) -it else it }) +
+                    fadeOut(),
+                modifier = Modifier
+                    .align(if (forecastBarAtTop) Alignment.TopCenter else Alignment.BottomCenter)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = if (forecastBarAtTop) (ActogramMetricsDefaults.AxisHeightDp + 8).dp else 0.dp,
+                        bottom = if (forecastBarAtTop) 0.dp else 12.dp,
+                    )
+                    .graphicsLayer {
+                        val scale = 1f - (backProgress * 0.06f)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (1f - backProgress * 0.35f).coerceIn(0f, 1f)
+                    },
+            ) {
+                ActogramForecastModeBar(
+                    visibleForecastDays = visibleForecastDays,
+                    onCancel = actogramDisplay.onCancelForecastMode,
+                    onCommit = { actogramDisplay.onCommitForecastMode(visibleForecastDays) },
                 )
             }
         }
@@ -160,9 +223,13 @@ fun ActogramScreen(
                         actogramDisplay.recordMetadata[sleep.logId]
                     },
                     useIsoDateTime = useIsoDateTime,
-                    onEditScheduleEntry = { entryId ->
-                        selection = null
-                        schedule.onEditEntry(entryId)
+                    onEditScheduleEntry = if (isForecastMode) {
+                        null
+                    } else {
+                        { entryId ->
+                            selection = null
+                            schedule.onEditEntry(entryId)
+                        }
                     },
                     onDismiss = { selection = null },
                 )

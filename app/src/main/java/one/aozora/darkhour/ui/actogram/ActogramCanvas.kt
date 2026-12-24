@@ -4,6 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -23,13 +28,20 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,12 +52,25 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
+import one.aozora.darkhour.ui.settings.MAX_FORECAST_DAYS
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+
+private class ForecastScrollAnchorTracker {
+    var lastLayoutForecastDays: Int? = null
+    var lastDisplayedRows: List<ActogramDisplayRow> = emptyList()
+    var lastOrder: ActogramOrder? = null
+    var lastRowHeightPx: Float = 0f
+}
 
 @Composable
 fun ActogramCanvas(
@@ -63,16 +88,32 @@ fun ActogramCanvas(
     currentTime: Instant? = null,
     currentZone: ZoneId? = null,
     dayHighlights: DayOfWeekHighlightSettings = DayOfWeekHighlightSettings(),
+    isForecastMode: Boolean = false,
+    canEnterForecastMode: Boolean = false,
+    forecastBaseDate: LocalDate? = null,
+    layoutForecastDays: Int = 0,
+    savedForecastDays: Int = 0,
+    onEnterForecastMode: () -> Unit = {},
+    onVisibleForecastDaysChange: (Int) -> Unit = {},
 ) {
     val density = LocalDensity.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val chartColors = DarkHourTheme.colors
     val drawPaints = remember { ActogramDrawPaints() }
     val currentTimeSnapshot = rememberActogramCurrentTime(currentTime, currentZone)
     val use24HourTime =
         useIsoDateTime || android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val viewportState = rememberActogramViewportState(options.order)
+    val pullThresholdPx = with(density) { ActogramForecastDefaults.PullThresholdDp.dp.toPx() }
+    val pullState = remember { PullToForecastState(pullThresholdPx) }
+    val anchorTracker = remember { ForecastScrollAnchorTracker() }
+    var snapBackJob by remember { mutableStateOf<Job?>(null) }
+    var peekJob by remember { mutableStateOf<Job?>(null) }
+
     SideEffect {
         viewportState.syncExternalRowHeight(options.rowHeightDp)
+        pullState.thresholdPx = pullThresholdPx
     }
 
     val displayedRowHeightDp = viewportState.displayedRowHeightDp(options.rowHeightDp)
@@ -160,10 +201,12 @@ fun ActogramCanvas(
             bottomPaddingPx = bottomClearancePx,
         )
 
+        val pullEnabled = canEnterForecastMode && !isForecastMode
         val currentMaxScrollOffsetPx by rememberUpdatedState(maxScrollOffsetPx)
         val currentBaseRowCount by rememberUpdatedState(baseRowCount)
         val currentViewportHeightPx by rememberUpdatedState(viewportHeightPx)
         val currentRowHeightDp by rememberUpdatedState(displayedRowHeightDp)
+        val currentRowHeightPx by rememberUpdatedState(rowHeightPx)
         val currentRowHeightChange by rememberUpdatedState(onRowHeightChange)
         val currentTransformingChange by rememberUpdatedState(onTransformingChange)
         val currentGestureFrame by rememberUpdatedState(onGestureFrame)
@@ -172,8 +215,150 @@ fun ActogramCanvas(
         val currentRowHours by rememberUpdatedState(layout.rowHours)
         val currentLabelWidthPx by rememberUpdatedState(labelWidthPx)
         val currentSelectionChange by rememberUpdatedState(onSelectionChange)
+        val currentPullEnabled by rememberUpdatedState(pullEnabled)
+        val currentForecastBaseDate by rememberUpdatedState(forecastBaseDate)
+        val currentLayoutForecastDays by rememberUpdatedState(layoutForecastDays)
+        val currentSavedForecastDays by rememberUpdatedState(savedForecastDays)
+        val currentOnEnterForecastMode by rememberUpdatedState(onEnterForecastMode)
+        val currentOnVisibleForecastDaysChange by rememberUpdatedState(onVisibleForecastDaysChange)
+
+        SideEffect {
+            val previousForecastDays = anchorTracker.lastLayoutForecastDays
+            if (
+                previousForecastDays != null &&
+                previousForecastDays != layoutForecastDays &&
+                anchorTracker.lastOrder == options.order &&
+                anchorTracker.lastDisplayedRows.isNotEmpty() &&
+                !viewportState.isTransforming
+            ) {
+                val anchor = captureTopRowAnchor(
+                    displayedRows = anchorTracker.lastDisplayedRows,
+                    scrollOffsetPx = viewportState.scrollOffsetPx,
+                    rowHeightPx = anchorTracker.lastRowHeightPx,
+                )
+                if (anchor != null) {
+                    val anchoredScroll = calculateAnchoredScrollOffset(
+                        displayedRows = displayedRows,
+                        order = options.order,
+                        anchor = anchor,
+                        rowHeightPx = rowHeightPx,
+                        maxScrollOffsetPx = maxScrollOffsetPx,
+                    )
+                    peekJob?.cancel()
+                    viewportState.snapScrollOffset(
+                        offsetPx = anchoredScroll,
+                        maxScrollOffsetPx = maxScrollOffsetPx,
+                        markUserScrolled = true,
+                    )
+                    if (isForecastMode && layoutForecastDays > previousForecastDays) {
+                        val addedDays = layoutForecastDays - previousForecastDays
+                        val peekRows = minOf(ActogramForecastDefaults.EntryPeekRows, addedDays)
+                        val targetScroll = when (options.order) {
+                            ActogramOrder.NEWEST_FIRST -> (anchoredScroll - peekRows * rowHeightPx)
+                                .coerceAtLeast(0f)
+                            ActogramOrder.OLDEST_FIRST -> (anchoredScroll + peekRows * rowHeightPx)
+                                .coerceAtMost(maxScrollOffsetPx)
+                        }
+                        if (abs(targetScroll - anchoredScroll) > 1f) {
+                            peekJob = scope.launch {
+                                animate(
+                                    initialValue = anchoredScroll,
+                                    targetValue = targetScroll,
+                                    animationSpec = tween(
+                                        durationMillis = ActogramForecastDefaults.EntryPeekDurationMillis,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                                ) { value, _ ->
+                                    viewportState.snapScrollOffset(
+                                        offsetPx = value,
+                                        maxScrollOffsetPx = currentMaxScrollOffsetPx,
+                                        markUserScrolled = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            anchorTracker.lastLayoutForecastDays = layoutForecastDays
+            anchorTracker.lastDisplayedRows = displayedRows
+            anchorTracker.lastOrder = options.order
+            anchorTracker.lastRowHeightPx = rowHeightPx
+        }
+
+        LaunchedEffect(pullState.isThresholdReached) {
+            if (pullState.isThresholdReached) {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+
+        LaunchedEffect(pullEnabled, viewportState.isTransforming) {
+            if (!pullEnabled || viewportState.isTransforming) {
+                snapBackJob?.cancel()
+                pullState.reset()
+            }
+            if (viewportState.isTransforming) {
+                peekJob?.cancel()
+            }
+        }
+
+        LaunchedEffect(isForecastMode) {
+            if (!isForecastMode) return@LaunchedEffect
+            snapshotFlow {
+                if (
+                    currentLayoutForecastDays < MAX_FORECAST_DAYS &&
+                    currentSavedForecastDays < MAX_FORECAST_DAYS
+                ) {
+                    currentSavedForecastDays
+                } else {
+                    calculateVisibleForecastDays(
+                        displayedRows = currentDisplayedRows,
+                        rowHours = currentRowHours,
+                        forecastBaseDate = currentForecastBaseDate,
+                        scrollOffsetPx = viewportState.scrollOffsetPx,
+                        viewportHeightPx = currentViewportHeightPx,
+                        axisHeightPx = axisHeightPx,
+                        rowHeightPx = currentRowHeightPx,
+                    )
+                }
+            }
+                .distinctUntilChanged()
+                .collect { days ->
+                    currentOnVisibleForecastDaysChange(days)
+                }
+        }
+
+        val pullNestedScroll = remember(pullState, scope) {
+            pullState.createNestedScrollConnection(
+                currentOrder = { currentOptions.order },
+                currentEnabled = { currentPullEnabled },
+                onCancelSnapBack = { snapBackJob?.cancel() },
+                onRelease = { triggered ->
+                    if (triggered) {
+                        snapBackJob?.cancel()
+                        pullState.reset()
+                        currentOnEnterForecastMode()
+                    } else {
+                        val start = pullState.rawPullPx
+                        if (start > 0f) {
+                            snapBackJob?.cancel()
+                            snapBackJob = scope.launch {
+                                animate(
+                                    initialValue = start,
+                                    targetValue = 0f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                ) { value, _ ->
+                                    pullState.updateRawPull(value)
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
 
         val scrollableState = rememberScrollableState { delta ->
+            peekJob?.cancel()
             viewportState.applyScrollDelta(delta, currentMaxScrollOffsetPx)
         }
 
@@ -189,6 +374,7 @@ fun ActogramCanvas(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(pullNestedScroll)
                 .pointerInput(density.density, axisHeightPx, minimumHeightPx, bottomClearancePx) {
                     detectActogramTransformGestures(
                         viewportState = viewportState,
@@ -258,6 +444,30 @@ fun ActogramCanvas(
                     dayHighlights = dayHighlights,
                 )
             }
+        }
+
+        if (pullState.isPulling) {
+            val pullOffsetPx = pullState.effectivePullPx
+            val indicatorOffsetAdjustPx = with(density) { 18.dp.toPx() }
+            val bottomIndicatorPaddingPx = with(density) { 12.dp.toPx() }
+            val indicatorAlignment = when (options.order) {
+                ActogramOrder.NEWEST_FIRST -> Alignment.TopCenter
+                ActogramOrder.OLDEST_FIRST -> Alignment.BottomCenter
+            }
+            ActogramPullToForecastIndicator(
+                progress = pullState.progress,
+                isThresholdReached = pullState.isThresholdReached,
+                modifier = Modifier
+                    .align(indicatorAlignment)
+                    .graphicsLayer {
+                        val travel = (pullOffsetPx - indicatorOffsetAdjustPx).coerceAtLeast(0f)
+                        translationY = when (options.order) {
+                            ActogramOrder.NEWEST_FIRST -> axisHeightPx + travel
+                            ActogramOrder.OLDEST_FIRST -> -(travel + bottomIndicatorPaddingPx)
+                        }
+                        alpha = (pullState.progress * 2.5f).coerceIn(0f, 1f)
+                    },
+            )
         }
     }
 }

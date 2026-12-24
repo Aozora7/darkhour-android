@@ -5,6 +5,7 @@ import java.time.DayOfWeek
 import java.time.YearMonth
 
 const val DEFAULT_DAY_HIGHLIGHT_COLOR: Long = 0xFF20E0B8L
+const val MAX_FORECAST_DAYS: Int = 30
 
 val DefaultCustomDayHighlightColors: Map<DayOfWeek, Long> = mapOf(
     DayOfWeek.SATURDAY to DEFAULT_DAY_HIGHLIGHT_COLOR,

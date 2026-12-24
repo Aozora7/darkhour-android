@@ -16,12 +16,22 @@ import one.aozora.darkhour.core.periodogram.PeriodogramResult
 import one.aozora.darkhour.core.periodogram.buildPeriodogramAnchors
 import one.aozora.darkhour.core.periodogram.computePeriodogram
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.MAX_FORECAST_DAYS
+import java.time.LocalDate
 
 internal data class DerivedSleepAnalysis(
     val state: SleepAnalysisState,
     val displayRecords: List<SleepRecord>,
     val actogramAnalysis: CircadianAnalysis,
     val hideActogramForecastTail: Boolean,
+    val layoutForecastDays: Int,
+    val forecastBaseDate: LocalDate?,
+    val canEnterForecastMode: Boolean,
+)
+
+private data class ComputedActogramAnalysis(
+    val analysis: CircadianAnalysis,
+    val requestedForecastDays: Int,
 )
 
 @Composable
@@ -30,6 +40,7 @@ internal fun rememberDerivedSleepAnalysis(
     analysisRecords: List<SleepRecord>,
     settings: AppSettings,
     developerState: DeveloperCircadianState,
+    forecastDaysOverride: Int? = null,
 ): DerivedSleepAnalysis {
     val filteredDisplayRecords = remember(displayRecords, settings.includeNaps) {
         displayRecords.filteredByNapPreference(settings.includeNaps)
@@ -38,24 +49,34 @@ internal fun rememberDerivedSleepAnalysis(
         analysisRecords.filteredByNapPreference(settings.includeNaps)
     }
     val activeOverrides = developerState.activeOverrides
-    val requestedForecastDays = settings.forecastDays.coerceAtLeast(0)
+    val requestedForecastDays = (forecastDaysOverride ?: settings.forecastDays)
+        .coerceIn(0, MAX_FORECAST_DAYS)
     val actogramForecastDays = actogramForecastDays(requestedForecastDays)
 
-    var actogramAnalysis by remember {
-        mutableStateOf(emptyCircadianAnalysis(developerState.algorithmId))
+    var computedActogramAnalysis by remember {
+        mutableStateOf(
+            ComputedActogramAnalysis(
+                analysis = emptyCircadianAnalysis(developerState.algorithmId),
+                requestedForecastDays = 0,
+            ),
+        )
     }
     var periodogram by remember { mutableStateOf(PeriodogramResult.Empty) }
 
     LaunchedEffect(
         filteredAnalysisRecords,
         actogramForecastDays,
+        requestedForecastDays,
         developerState.algorithmId,
         activeOverrides,
     ) {
-        actogramAnalysis = if (filteredAnalysisRecords.isEmpty()) {
-            emptyCircadianAnalysis(developerState.algorithmId)
+        computedActogramAnalysis = if (filteredAnalysisRecords.isEmpty()) {
+            ComputedActogramAnalysis(
+                analysis = emptyCircadianAnalysis(developerState.algorithmId),
+                requestedForecastDays = requestedForecastDays,
+            )
         } else {
-            withContext(Dispatchers.Default) {
+            val result = withContext(Dispatchers.Default) {
                 CircadianAnalyzer.analyze(
                     filteredAnalysisRecords,
                     extraDays = actogramForecastDays,
@@ -63,6 +84,10 @@ internal fun rememberDerivedSleepAnalysis(
                     overrides = activeOverrides,
                 )
             }
+            ComputedActogramAnalysis(
+                analysis = result,
+                requestedForecastDays = requestedForecastDays,
+            )
         }
     }
 
@@ -76,9 +101,15 @@ internal fun rememberDerivedSleepAnalysis(
         }
     }
 
-    val hideActogramForecastTail = remember(actogramAnalysis, requestedForecastDays) {
-        actogramAnalysis.days.count { it.isForecast } > requestedForecastDays
+    val actogramAnalysis = computedActogramAnalysis.analysis
+    val layoutForecastDays = computedActogramAnalysis.requestedForecastDays
+    val hideActogramForecastTail = remember(actogramAnalysis, layoutForecastDays) {
+        actogramAnalysis.days.count { it.isForecast } > layoutForecastDays
     }
+    val forecastBaseDate = remember(actogramAnalysis) {
+        actogramAnalysis.days.forecastBaseDate()
+    }
+    val canEnterForecastMode = filteredDisplayRecords.isNotEmpty() && forecastBaseDate != null
     val analysis = remember(actogramAnalysis, hideActogramForecastTail) {
         if (hideActogramForecastTail && actogramAnalysis.days.isNotEmpty()) {
             TrimmedForecastCircadianAnalysis(
@@ -99,8 +130,15 @@ internal fun rememberDerivedSleepAnalysis(
         displayRecords = filteredDisplayRecords,
         actogramAnalysis = actogramAnalysis,
         hideActogramForecastTail = hideActogramForecastTail,
+        layoutForecastDays = layoutForecastDays,
+        forecastBaseDate = forecastBaseDate,
+        canEnterForecastMode = canEnterForecastMode,
     )
 }
+
+internal fun List<CircadianDay>.forecastBaseDate(): LocalDate? =
+    firstOrNull { it.isForecast }?.date?.minusDays(1)
+        ?: lastOrNull { !it.isForecast }?.date
 
 internal fun emptyCircadianAnalysis(algorithmId: String): CircadianAnalysis =
     EmptyCircadianAnalysis(algorithmId)
