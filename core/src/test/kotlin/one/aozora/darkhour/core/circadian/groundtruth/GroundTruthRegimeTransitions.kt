@@ -27,7 +27,7 @@ fun scoreRegimeTransitions(
     prediction: List<GroundTruthPredictionDay>,
     dataset: GroundTruthDataset,
 ): GroundTruthRegimeTransitionScore {
-    val expected = dataset.overlay.sortedBy { it.date }
+    val expected = dataset.overlay.filter(GroundTruthOverlayDay::scorable).sortedBy { it.date }
     val usablePrediction = prediction.filterNot { it.isForecast || it.isGap }.sortedBy { it.date }
     val transitionDates = significantTransitionDates(dataset.controlPoints, expected)
     val expectedUnwrapped = expected.associate { it.date to midpoint(it) }

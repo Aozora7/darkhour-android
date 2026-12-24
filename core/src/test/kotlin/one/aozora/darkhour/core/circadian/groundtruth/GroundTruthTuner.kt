@@ -20,12 +20,13 @@ import java.util.Locale
 object GroundTruthTuner {
     @JvmStatic
     fun main(args: Array<String>) {
-        check(GroundTruthFixtures.isAvailable) {
-            "Private ground-truth fixtures are not available on the test runtime classpath."
-        }
         val options = args.associate { argument ->
             val (key, value) = argument.removePrefix("--").split('=', limit = 2)
             key to value
+        }
+        val dataDir = options["data-dir"]?.let(Path::of) ?: GroundTruthFixtures.defaultDataDir
+        check(GroundTruthFixtures.isAvailable(dataDir)) {
+            "No *$GROUND_TRUTH_COMPANION_SUFFIX companion files found in $dataDir."
         }
         val algorithmIds = options.getValue("algorithms").let { value ->
             if (value == "all") CircadianAlgorithmRegistry.algorithms.map { it.id } else value.split(',')
@@ -44,7 +45,7 @@ object GroundTruthTuner {
             ?.takeIf(String::isNotBlank)
             ?.split(',')
             ?.toSet()
-        val datasets = GroundTruthFixtures.loadAll()
+        val datasets = GroundTruthFixtures.loadAll(dataDir)
         Files.createDirectories(outputRoot)
 
         algorithmIds.forEachIndexed { index, algorithmId ->

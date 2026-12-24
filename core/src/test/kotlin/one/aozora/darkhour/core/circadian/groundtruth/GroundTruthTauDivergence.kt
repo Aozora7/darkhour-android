@@ -26,7 +26,9 @@ fun scoreTauDivergence(
     require(windowDays >= 2)
     require(significantDeltaMinutesPerDay >= 0.0)
 
-    val expectedByDate = dataset.overlay.associateBy(GroundTruthOverlayDay::date)
+    val expectedByDate = dataset.overlay
+        .filter(GroundTruthOverlayDay::scorable)
+        .associateBy(GroundTruthOverlayDay::date)
     val actualByDate = prediction
         .filterNot { it.isForecast || it.isGap }
         .associateBy(GroundTruthPredictionDay::date)

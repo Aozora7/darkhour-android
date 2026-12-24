@@ -96,7 +96,7 @@ fun scoreAgainstGroundTruth(
     prediction: List<GroundTruthPredictionDay>,
     dataset: GroundTruthDataset,
 ): GroundTruthScore {
-    val expected = dataset.overlay.sortedBy { it.date }
+    val expected = dataset.overlay.filter(GroundTruthOverlayDay::scorable).sortedBy { it.date }
     val usablePrediction = prediction.filterNot { it.isForecast || it.isGap }.sortedBy { it.date }
     val predictionByDate = usablePrediction.associateBy { it.date }
     val algorithmDrift = driftByDate(usablePrediction.map(::asTimingDay))

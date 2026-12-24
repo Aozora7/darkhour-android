@@ -10,12 +10,13 @@ import java.util.Locale
 object GroundTruthCausalRunner {
     @JvmStatic
     fun main(args: Array<String>) {
-        check(GroundTruthFixtures.isAvailable) {
-            "Private ground-truth fixtures are not available on the test runtime classpath."
-        }
         val options = args.associate { argument ->
             val (key, value) = argument.removePrefix("--").split('=', limit = 2)
             key to value
+        }
+        val dataDir = options["data-dir"]?.let(Path::of) ?: GroundTruthFixtures.defaultDataDir
+        check(GroundTruthFixtures.isAvailable(dataDir)) {
+            "No *$GROUND_TRUTH_COMPANION_SUFFIX companion files found in $dataDir."
         }
         val historyDays = options.getValue("history-days").toInt()
         val horizonDays = options.getValue("horizon-days").toInt()
@@ -49,7 +50,7 @@ object GroundTruthCausalRunner {
         require(overrides.keys.all { it in recognizedOverrideKeys }) {
             "Unknown parameter override: ${overrides.keys - recognizedOverrideKeys}"
         }
-        val datasets = GroundTruthFixtures.loadAll()
+        val datasets = GroundTruthFixtures.loadAll(dataDir)
         val output = Path.of(options.getValue("output"))
         Files.createDirectories(output)
 

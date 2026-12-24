@@ -38,7 +38,10 @@ internal fun causalCutoffs(
     require(historyDays >= 1)
     require(horizonDays >= 2)
     require(spacingDays >= 1)
-    val overlayDates = dataset.overlay.map(GroundTruthOverlayDay::date).toSet()
+    val overlayDates = dataset.overlay
+        .filter(GroundTruthOverlayDay::scorable)
+        .map(GroundTruthOverlayDay::date)
+        .toSet()
     val firstOverlayDate = overlayDates.minOrNull() ?: return emptyList()
     val lastOverlayDate = overlayDates.maxOrNull() ?: return emptyList()
     val lastCutoff = lastOverlayDate.minusDays(horizonDays.toLong())
@@ -76,7 +79,9 @@ internal fun scoreCausalForecastWindow(
     expectedOverlay: List<GroundTruthOverlayDay>,
 ): CausalForecastWindowScore? {
     require(horizonDays >= 2)
-    val expectedByDate = expectedOverlay.associateBy(GroundTruthOverlayDay::date)
+    val expectedByDate = expectedOverlay
+        .filter(GroundTruthOverlayDay::scorable)
+        .associateBy(GroundTruthOverlayDay::date)
     val actualByDate = prediction.associateBy(GroundTruthPredictionDay::date)
     val dates = (1..horizonDays).map { cutoff.plusDays(it.toLong()) }
     val expected = dates.map { expectedByDate[it] ?: return null }

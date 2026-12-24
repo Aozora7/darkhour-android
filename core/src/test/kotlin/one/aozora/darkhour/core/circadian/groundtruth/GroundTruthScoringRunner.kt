@@ -1,25 +1,29 @@
 package one.aozora.darkhour.core.circadian.groundtruth
 
 import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
+import java.nio.file.Path
 
 /** Explicit real-data evaluation entry point; never executed by the unit-test task. */
 object GroundTruthScoringRunner {
     @JvmStatic
     fun main(args: Array<String>) {
-        check(GroundTruthFixtures.isAvailable) {
-            "Private ground-truth fixtures are not available on the scoring runtime classpath."
+        val options = args.associate { argument ->
+            val (key, value) = argument.removePrefix("--").split('=', limit = 2)
+            key to value
         }
-        val requested = args.firstOrNull { it.startsWith("--algorithms=") }
-            ?.substringAfter('=')
-            ?: "all"
+        val dataDir = options["data-dir"]?.let(Path::of) ?: GroundTruthFixtures.defaultDataDir
+        check(GroundTruthFixtures.isAvailable(dataDir)) {
+            "No *$GROUND_TRUTH_COMPANION_SUFFIX companion files found in $dataDir."
+        }
+        val requested = options["algorithms"] ?: "all"
         val algorithms = if (requested == "all") {
             CircadianAlgorithmRegistry.algorithms
         } else {
             requested.split(',').map(CircadianAlgorithmRegistry::algorithm)
         }
-        val datasets = GroundTruthFixtures.loadAll()
+        val datasets = GroundTruthFixtures.loadAll(dataDir)
         check(datasets.all { it.records.isNotEmpty() && it.overlay.isNotEmpty() && it.controlPoints.isNotEmpty() }) {
-            "Every private scoring dataset must contain records, an overlay, and control points."
+            "Every ground-truth dataset must contain sleep records, an overlay, and control points."
         }
 
         for (algorithm in algorithms) {
