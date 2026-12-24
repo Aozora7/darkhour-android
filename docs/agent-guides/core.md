@@ -86,13 +86,12 @@ CSF-specific implementation details.
 Ordinary `test` runs use public synthetic and regression fixtures. Keep those
 tests self-contained and suitable for clean clones and CI.
 
-Optional manually annotated ground-truth fixtures can be placed locally under:
+Optional private ground-truth fixtures live locally under `/data/` as pairs of
+Dark Hour Health Connect sleep exports (`<name>.json`) and companion annotation
+files (`<name>.ground-truth.json`), overridable via `-PgroundTruthDir=<path>`.
 
-`core/src/test/resources/circadian/ground_truth/`
-
-They contain private health information, are excluded from normal test resources
-in `core/build.gradle.kts`, and must never be committed. Their absence is
-expected and must not make the public suite fail.
+They contain private health information and must never be committed. Their
+absence is expected and must not make the public suite fail.
 
 Opt-in tasks (use `.\gradlew.bat` on Windows PowerShell):
 
@@ -100,13 +99,16 @@ Opt-in tasks (use `.\gradlew.bat` on Windows PowerShell):
 ./gradlew :core:groundTruthScore
 ./gradlew :core:groundTruthCausal
 ./gradlew :core:groundTruthTune
+./gradlew :core:exportCircadianPredictions -PexportInput=data/<name>.json
 ```
 
-- `groundTruthScore` compares registered algorithms against manual overlays.
+- `groundTruthScore` compares registered algorithms against companion overlays.
 - `groundTruthCausal` performs blocked causal forecast evaluation and writes
   reports under `core/build/reports/ground-truth-causal`.
 - `groundTruthTune` searches parameter values using Gradle properties for
   reproducible experiments.
+- `exportCircadianPredictions` exports `:core` estimator predictions to JSON
+  for side-by-side HTML review via `tools/ground_truth/gt_tool.py html`.
 - `-PtuneUpdateResource=true` deliberately rewrites production defaults in the
   TSV resource. Never enable it incidentally; inspect the resource diff and run
   its validation tests afterward.
