@@ -69,6 +69,30 @@ class GroundTruthCausalEvaluationTest {
         assertTrue(history.all { it.dateOfSleep <= CUTOFF })
     }
 
+    @Test
+    fun scoresEdgeDayAndTrailingSevenDayErrorsWhenCutoffIsPresent() {
+        val expected = (-6..HORIZON).map { offset ->
+            val midpoint = 6.0 + offset * 0.5
+            GroundTruthOverlayDay(CUTOFF.plusDays(offset.toLong()), midpoint - 4.0, midpoint + 4.0)
+        }
+        val prediction = expected.map { day ->
+            val shift = if (day.date == CUTOFF) 1.5 else 0.5
+            val midpoint = normalize((day.nightStartHour + day.nightEndHour) / 2.0 + shift)
+            GroundTruthPredictionDay(
+                date = day.date,
+                nightStartHour = midpoint - 4.0,
+                nightEndHour = midpoint + 4.0,
+                isForecast = day.date > CUTOFF,
+            )
+        }
+
+        val score = scoreCausalForecastWindow("edge-check", CUTOFF, HORIZON, prediction, expected)
+
+        requireNotNull(score)
+        assertEquals(1.5, score.edgeDayErrorHours!!, 1e-9)
+        assertEquals((1.5 + 6 * 0.5) / 7.0, score.trailingSevenDayMaeHours!!, 1e-9)
+    }
+
     private fun overlay(driftHours: Double): List<GroundTruthOverlayDay> = (1..HORIZON).map { offset ->
         val midpoint = 6.0 + (offset - 1) * driftHours
         GroundTruthOverlayDay(CUTOFF.plusDays(offset.toLong()), midpoint - 4.0, midpoint + 4.0)

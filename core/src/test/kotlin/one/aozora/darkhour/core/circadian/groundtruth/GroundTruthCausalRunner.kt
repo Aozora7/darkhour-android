@@ -177,8 +177,14 @@ private fun printResult(result: CausalDatasetResult) {
 }
 
 private fun printSummary(prefix: String, id: String, summary: CausalForecastSummary, missing: Int) {
+    val edgePart = summary.edgeDayMaeHours?.let { edgeMae ->
+        val edgeP90 = summary.edgeDayP90Hours?.let { format(it) } ?: "n/a"
+        val tail7 = summary.trailingSevenDayMaeHours?.let { format(it) } ?: "n/a"
+        "\tedge0=${format(edgeMae)}h(p90=${edgeP90}h)\ttail7=${tail7}h"
+    }.orEmpty()
     println(
         "$prefix\t$id\tn=${summary.windows}\tmissing=$missing" +
+            edgePart +
             "\tcircular-mae=${format(summary.circularPhaseMaeHours)}h" +
             "\tunwrapped-mae=${format(summary.unwrappedPhaseMaeHours)}h" +
             "\tendpoint-p90=${format(summary.endpointP90Hours)}h" +

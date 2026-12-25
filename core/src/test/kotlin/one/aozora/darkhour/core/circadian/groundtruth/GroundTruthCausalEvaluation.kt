@@ -15,6 +15,8 @@ internal data class CausalForecastWindowScore(
     val endpointPhaseErrorHours: Double,
     val cumulativeMovementErrorHours: Double,
     val tauDeltaMinutesPerDay: Double,
+    val edgeDayErrorHours: Double? = null,
+    val trailingSevenDayMaeHours: Double? = null,
 )
 
 internal data class CausalForecastSummary(
@@ -27,6 +29,9 @@ internal data class CausalForecastSummary(
     val signedMeanTauDeltaMinutesPerDay: Double,
     val halfCycleErrorFraction: Double,
     val fullCycleErrorFraction: Double,
+    val edgeDayMaeHours: Double? = null,
+    val edgeDayP90Hours: Double? = null,
+    val trailingSevenDayMaeHours: Double? = null,
 )
 
 internal fun causalCutoffs(
@@ -107,6 +112,18 @@ internal fun scoreCausalForecastWindow(
     val expectedMovement = expectedMidpoints.last() - expectedMidpoints.first()
     val movementError = actualMovement - expectedMovement
 
+    val edgeDayError = expectedByDate[cutoff]?.let { expectedEdge ->
+        actualByDate[cutoff]?.takeIf { !it.isGap }?.let { actualEdge ->
+            abs(signedCircularError(midpoint(actualEdge), midpoint(expectedEdge)))
+        }
+    }
+    val trailingErrors = (0L until TRAILING_EDGE_DAYS).mapNotNull { lag ->
+        val date = cutoff.minusDays(lag)
+        val expectedDay = expectedByDate[date] ?: return@mapNotNull null
+        val actualDay = actualByDate[date]?.takeIf { !it.isGap } ?: return@mapNotNull null
+        abs(signedCircularError(midpoint(actualDay), midpoint(expectedDay)))
+    }
+
     return CausalForecastWindowScore(
         datasetId = datasetId,
         cutoff = cutoff,
@@ -116,6 +133,8 @@ internal fun scoreCausalForecastWindow(
         endpointPhaseErrorHours = unwrappedErrors.last(),
         cumulativeMovementErrorHours = movementError,
         tauDeltaMinutesPerDay = movementError / (horizonDays - 1) * 60.0,
+        edgeDayErrorHours = edgeDayError,
+        trailingSevenDayMaeHours = trailingErrors.takeIf { it.isNotEmpty() }?.average(),
     )
 }
 
@@ -124,6 +143,8 @@ internal fun summarizeCausalForecasts(scores: List<CausalForecastWindowScore>): 
     val absoluteEndpoints = scores.map { abs(it.endpointPhaseErrorHours) }.sorted()
     val absoluteMovement = scores.map { abs(it.cumulativeMovementErrorHours) }.sorted()
     val absoluteTauDelta = scores.map { abs(it.tauDeltaMinutesPerDay) }.sorted()
+    val edgeErrors = scores.mapNotNull(CausalForecastWindowScore::edgeDayErrorHours).sorted()
+    val trailingErrors = scores.mapNotNull(CausalForecastWindowScore::trailingSevenDayMaeHours)
     return CausalForecastSummary(
         windows = scores.size,
         circularPhaseMaeHours = scores.map(CausalForecastWindowScore::circularPhaseMaeHours).average(),
@@ -134,6 +155,9 @@ internal fun summarizeCausalForecasts(scores: List<CausalForecastWindowScore>): 
         signedMeanTauDeltaMinutesPerDay = scores.map(CausalForecastWindowScore::tauDeltaMinutesPerDay).average(),
         halfCycleErrorFraction = scores.count { abs(it.cumulativeMovementErrorHours) >= 12.0 }.toDouble() / scores.size,
         fullCycleErrorFraction = scores.count { abs(it.cumulativeMovementErrorHours) >= 24.0 }.toDouble() / scores.size,
+        edgeDayMaeHours = edgeErrors.takeIf { it.isNotEmpty() }?.average(),
+        edgeDayP90Hours = edgeErrors.takeIf { it.isNotEmpty() }?.let { percentile(it, 0.90) },
+        trailingSevenDayMaeHours = trailingErrors.takeIf { it.isNotEmpty() }?.average(),
     )
 }
 
@@ -152,3 +176,4 @@ private fun percentile(sorted: List<Double>, fraction: Double): Double =
     sorted[(sorted.size * fraction).toInt().coerceAtMost(sorted.lastIndex)]
 
 private const val MAX_RECENT_RECORD_AGE_DAYS = 7L
+private const val TRAILING_EDGE_DAYS = 7L
