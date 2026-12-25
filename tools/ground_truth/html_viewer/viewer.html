@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>__TITLE__</title>
+<!--__STYLES__-->
+</head>
+<body>
+<div class="app">
+  <div class="toolbar">
+    <h1 id="titleText">Dark Hour Inspector</h1>
+    <div class="group">
+      <label>Row px <input id="rowHeight" type="range" min="2" max="24" value="8" /></label>
+      <span id="rowHeightVal" style="min-width:28px;color:var(--muted)">8px</span>
+      <select id="plotMode" aria-label="Plot mode">
+        <option value="double" selected>Double (48h)</option>
+        <option value="single">Single (24h)</option>
+      </select>
+      <select id="orderMode" aria-label="Row order">
+        <option value="oldest" selected>Oldest first</option>
+        <option value="newest">Newest first</option>
+      </select>
+      <select id="colorMode" aria-label="Sleep color mode">
+        <option value="duration" selected>Sleep: Duration</option>
+        <option value="stages">Sleep: Stages</option>
+        <option value="score">Sleep: Score</option>
+      </select>
+    </div>
+    <div class="group" id="gtControls">
+      <label><input id="showGt" type="checkbox" checked /> Ground Truth</label>
+      <label><input id="showCps" type="checkbox" checked /> Control Points</label>
+      <label><input id="showRegimes" type="checkbox" checked /> Regimes</label>
+    </div>
+    <div class="group" id="algControls"></div>
+    <div class="group">
+      <label><input id="showCharts" type="checkbox" checked /> Charts</label>
+      <input id="jumpDate" type="date" aria-label="Jump to date" />
+      <button id="jumpBtn">Go</button>
+      <button id="prevStreakBtn" style="display:none">Prev &gt;2h err</button>
+      <button id="nextStreakBtn" style="display:none">Next &gt;2h err</button>
+    </div>
+  </div>
+  <div class="metrics-bar" id="metricsBar"></div>
+  <div class="workspace">
+    <div class="canvas-shell">
+      <canvas id="axisHeader" class="axis-header"></canvas>
+      <div class="scroll-host" id="scrollHost">
+        <div class="scroll-spacer" id="scrollSpacer">
+          <canvas id="actogram"></canvas>
+        </div>
+      </div>
+    </div>
+    <aside class="inspector" id="inspector">
+      <div class="card">
+        <h2>Dataset</h2>
+        <div id="datasetSummary"></div>
+      </div>
+      <div class="card">
+        <h2>Selected / Hovered Day</h2>
+        <div id="dayDetails" style="color:var(--muted)">Hover or click a row on the actogram to inspect sessions, ground truth, and algorithm predictions.</div>
+      </div>
+      <div class="card">
+        <h2>Legend</h2>
+        <div class="legend-row">
+          <span><span class="swatch" style="background:#55a5ff"></span> Sleep &ge;5h</span>
+          <span><span class="swatch" style="background:#41cdaf"></span> Sleep 3-5h</span>
+          <span><span class="swatch" style="background:#e19b41"></span> Nap &lt;3h</span>
+          <span><span class="swatch" style="background:#e16ed2"></span> REM</span>
+          <span><span class="swatch" style="background:#2d5fd0"></span> Deep</span>
+          <span><span class="swatch" style="background:#f2d769"></span> Wake</span>
+          <span><span class="swatch" style="background:#ff7a52"></span> Ground Truth</span>
+          <span><span class="swatch" style="background:#c378eb"></span> Non-scorable</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <div class="charts-dock" id="chartsDock">
+    <div class="chart-panel tau-panel">
+      <div class="chart-header">
+        <strong>Tau Over Time</strong>
+        <span id="tauReadout">Click to jump to date on actogram</span>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="tauChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-panel pgram-panel">
+      <div class="chart-header">
+        <strong>Periodogram</strong>
+        <span id="pgramReadout"></span>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="periodogramChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!--__PAYLOAD__-->
+<!--__SCRIPTS__-->
+</body>
+</html>

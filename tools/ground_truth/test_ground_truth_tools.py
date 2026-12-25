@@ -215,6 +215,11 @@ def test_renderers_and_cli_smoke(tmp_path: Path) -> None:
     assert "id=\"periodogramChart\"" in html_text
     assert "\"periodogram\":" in html_text
     assert "</script>" in html_text
+    assert 'data-module="app.js"' in html_text
+    assert "__TITLE__" not in html_text
+    assert "<!--__STYLES__-->" not in html_text
+    assert "<!--__PAYLOAD__-->" not in html_text
+    assert "<!--__SCRIPTS__-->" not in html_text
 
     # CLI validation exit code 0
     assert gt_tool.main(["validate", str(comp_path)]) == 0
