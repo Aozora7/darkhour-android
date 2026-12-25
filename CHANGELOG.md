@@ -3,6 +3,11 @@
 All notable user-facing changes to Dark Hour Android are documented in this file.
 Keep each release section at most 500 characters so it fits Google Play's "What's new" limit.
 
+## 1.5.0
+
+- Added a new Experimental circadian model in Settings (Analysis -> Circadian model) designed to better track rapid period (tau) shifts, alternating free-running and entrained periods, and irregular sleep without overfitting individual records
+- Classic remains the default model; switch between Classic and Experimental at any time to compare circadian overlays, forecasts, and tau trends
+
 ## 1.4.3
 
 - Added pull-to-forecast mode on the actogram: pull past the future edge to browse up to 30 forecast days without leaving the chart
