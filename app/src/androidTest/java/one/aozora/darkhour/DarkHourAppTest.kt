@@ -419,7 +419,7 @@ class DarkHourAppTest {
 
         composeRule.onNodeWithTag("destination_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("health_range_history").performClick()
+        composeRule.onNodeWithTag("health_range_history").performScrollTo().performClick()
 
         composeRule.onNodeWithTag("health_range_history").assertIsSelected()
     }
@@ -458,7 +458,7 @@ class DarkHourAppTest {
         }
 
         composeRule.onNodeWithTag("destination_settings").performClick()
-        composeRule.onNodeWithTag("health_range_custom").performClick()
+        composeRule.onNodeWithTag("health_range_custom").performScrollTo().performClick()
 
         composeRule.runOnIdle { assertTrue(selectedRange == HealthDataRange.custom(30)) }
         composeRule.onAllNodesWithTag("health_range_custom_days").assertCountEquals(0)
@@ -479,7 +479,7 @@ class DarkHourAppTest {
         }
 
         composeRule.onNodeWithTag("destination_settings").performClick()
-        composeRule.onNodeWithTag("health_range_custom_days").performTouchInput {
+        composeRule.onNodeWithTag("health_range_custom_days").performScrollTo().performTouchInput {
             swipe(
                 start = Offset(width * 0.67f, centerY),
                 end = Offset(width * 0.05f, centerY),
@@ -522,7 +522,7 @@ class DarkHourAppTest {
 
         composeRule.onNodeWithTag("destination_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("request_history_permission").performClick()
+        composeRule.onNodeWithTag("request_history_permission").performScrollTo().performClick()
 
         composeRule.runOnIdle {
             assertTrue(requested)
@@ -545,6 +545,7 @@ class DarkHourAppTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("history_permission_unavailable")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertTextEquals(
                 "All available shows every record Health Connect currently makes available " +
