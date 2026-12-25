@@ -13,8 +13,7 @@ class GroundTruthScoringTest {
         val records = generateSyntheticRecords(SyntheticOptions(days = 45, tau = 24.5, noise = 0.2))
         val algorithms = listOf(
             CsfGroundTruthAlgorithm,
-            UnwrappedKalmanGroundTruthAlgorithm,
-            AdaptiveKalmanGroundTruthAlgorithm,
+            CircularSsmGroundTruthAlgorithm,
         )
 
         algorithms.forEach { algorithm ->

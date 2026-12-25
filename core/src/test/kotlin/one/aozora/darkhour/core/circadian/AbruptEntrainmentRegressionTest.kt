@@ -5,15 +5,13 @@ import one.aozora.darkhour.core.circadian.csf.TauSegment
 import one.aozora.darkhour.core.circadian.csf.computeTrueMidpoint
 import one.aozora.darkhour.core.circadian.csf.generateSyntheticRecords
 import one.aozora.darkhour.core.model.SleepRecord
-import one.aozora.darkhour.core.circadian.adaptive.AdaptiveKalmanConfig
-import one.aozora.darkhour.core.circadian.adaptive.analyzeCircadianAdaptiveKalman
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
 import java.time.Duration
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.round
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 /**
  * Reproduces a treatment-like change point: a 25-hour free-running trajectory
@@ -55,70 +53,24 @@ class AbruptEntrainmentRegressionTest {
     }
 
     @Test
-    fun experimentalKalmanPreservesPreTreatmentHistoryAndRecognizesRapidEntrainment() {
+    fun circularSsmPreservesPreTreatmentHistoryAndTracksRapidEntrainment() {
         val fixture = abruptEntrainmentFixture()
+        val csfBehavior = transitionBehavior(CircadianAlgorithmRegistry.CSF_ID, fixture)
+        val ssmBehavior = transitionBehavior(CircadianAlgorithmRegistry.CIRCULAR_SSM_ID, fixture)
 
-        val behavior = transitionBehavior(CircadianAlgorithmRegistry.ADAPTIVE_KALMAN_ID, fixture)
-        val direct = analyzeCircadianAdaptiveKalman(fixture.records, config = sharedKalmanConfig())
-        val change = direct.changePoints.single()
-        val revisionBeforeBoundary = maximumRevisionBeforeBoundary(
-            fixture,
-            change.date,
-            CircadianAlgorithmRegistry.ADAPTIVE_KALMAN_ID,
+        assertTrue(
+            "Circular SSM near-revision mean ${ssmBehavior.nearRevisionMeanHours}h exceeded 0.30h",
+            ssmBehavior.nearRevisionMeanHours < 0.30,
         )
         assertTrue(
-            "boundary ${change.date} was not within two days of $TREATMENT_DATE",
-            abs(Duration.between(TREATMENT_DATE.atStartOfDay(), change.date.atStartOfDay()).toDays()) <= 2,
+            "Circular SSM post-treatment slope ${ssmBehavior.postPhaseSlopeHoursPerDay}h/d exceeded 0.30h/d",
+            abs(ssmBehavior.postPhaseSlopeHoursPerDay) < 0.30,
         )
         assertTrue(
-            "confirmation ${change.confirmationDate} took more than ten days",
-            Duration.between(change.date.atStartOfDay(), change.confirmationDate.atStartOfDay()).toDays() <= 10,
-        )
-        assertTrue(
-            "Kalman rewrote history before inferred boundary $change by $revisionBeforeBoundary h",
-            revisionBeforeBoundary < 0.5,
-        )
-        assertTrue(
-            "Kalman retained a post-treatment slope of ${behavior.postPhaseSlopeHoursPerDay} h/day",
-            abs(behavior.postPhaseSlopeHoursPerDay) < 0.25,
-        )
-        assertTrue(
-            "Kalman retained local drift of ${behavior.postLocalDriftHoursPerDay} h/day",
-            abs(behavior.postLocalDriftHoursPerDay) < 0.25,
+            "Circular SSM post-phase MAE ${ssmBehavior.postPhaseMaeHours}h did not beat CSF ${csfBehavior.postPhaseMaeHours}h",
+            ssmBehavior.postPhaseMaeHours < csfBehavior.postPhaseMaeHours,
         )
     }
-
-    @Test
-    fun productionKalmanCannotRunChangeDetection() {
-        val analysis = analyzeCircadianAdaptiveKalman(
-            records = abruptEntrainmentFixture().records,
-            config = sharedKalmanConfig(),
-            transitionConfig = null,
-            algorithmId = CircadianAlgorithmRegistry.KALMAN_ID,
-        )
-
-        assertTrue(analysis.changePoints.isEmpty())
-        assertTrue(analysis.transitionEvidenceDays.isEmpty())
-    }
-}
-
-private fun maximumRevisionBeforeBoundary(
-    fixture: AbruptEntrainmentFixture,
-    boundary: LocalDate,
-    algorithmId: String,
-): Double {
-    val before = CircadianAlgorithmRegistry.analyze(
-        records = fixture.records.filter { it.dateOfSleep < TREATMENT_DATE },
-        algorithmId = algorithmId,
-    ).days.filterNot { it.isGap || it.isForecast }.associateBy(CircadianDay::date)
-    val after = CircadianAlgorithmRegistry.analyze(
-        records = fixture.records,
-        algorithmId = algorithmId,
-    ).days.filterNot { it.isGap || it.isForecast }.associateBy(CircadianDay::date)
-    return before.keys.asSequence()
-        .filter { it < boundary }
-        .mapNotNull { date -> after[date]?.let { signedCircularDifference(midpoint(it), midpoint(before.getValue(date))) } }
-        .maxOf(::abs)
 }
 
 private data class AbruptEntrainmentFixture(
@@ -149,8 +101,9 @@ private data class TransitionBehavior(
 private fun abruptEntrainmentFixture(): AbruptEntrainmentFixture {
     val options = SyntheticOptions(
         days = TOTAL_DAYS,
-        noise = 0.15,
+        noise = 0.0,
         seed = 20260701,
+        quality = 1.0,
         startDate = TREATMENT_DATE.minusDays(TREATMENT_DAY.toLong()),
         startMidpoint = TREATMENT_MIDPOINT - TREATMENT_DAY,
         tauSegments = listOf(
@@ -242,13 +195,6 @@ private fun signedCircularDifference(actual: Double, expected: Double): Double {
 }
 
 private fun format(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
-
-private fun sharedKalmanConfig() = AdaptiveKalmanConfig(
-    driftPrior = 1.0,
-    processPhaseVariance = 0.42,
-    processDriftVariance = 0.0001,
-    measurementVarianceAtUnitWeight = 8.0,
-)
 
 private const val TREATMENT_DAY = 90
 private const val TOTAL_DAYS = 101

@@ -16,10 +16,6 @@ class CircadianAlgorithmRegistryTest {
             CircadianAlgorithmRegistry.algorithm(CircadianAlgorithmRegistry.CSF_ID).parameters.map { it.key },
         )
         assertEquals(
-            listOf("drift_prior", "phase_variance", "drift_variance", "measurement_variance", "duration_smoothing_sigma"),
-            CircadianAlgorithmRegistry.algorithm(CircadianAlgorithmRegistry.KALMAN_ID).parameters.map { it.key },
-        )
-        assertEquals(
             listOf(
                 "obs_sigma",
                 "phase_sigma",
@@ -55,11 +51,19 @@ class CircadianAlgorithmRegistryTest {
     @Test
     fun clampsOverridesToTheParameterRange() {
         val values = CircadianAlgorithmRegistry.resolvedValues(
-            CircadianAlgorithmRegistry.KALMAN_ID,
-            mapOf("measurement_variance" to 99.0),
+            CircadianAlgorithmRegistry.CIRCULAR_SSM_ID,
+            mapOf("obs_sigma" to 99.0),
         )
 
-        assertEquals(10.0, values.getValue("measurement_variance"), 0.0)
+        assertEquals(4.0, values.getValue("obs_sigma"), 0.0)
+    }
+
+    @Test
+    fun fallsBackToDefaultAlgorithmForUnknownId() {
+        assertEquals(
+            CircadianAlgorithmRegistry.defaultAlgorithm.id,
+            CircadianAlgorithmRegistry.algorithm("unknown-legacy-id").id,
+        )
     }
 
     @Test
@@ -73,57 +77,4 @@ class CircadianAlgorithmRegistryTest {
             assertTrue(analysis.days.all { it.localTau.isFinite() && it.nightStartHour.isFinite() })
         }
     }
-
-    @Test
-    fun adaptiveDetectionAndCommitOverridesCanBeTunedIndependently() {
-        val records = generateSyntheticRecords(SyntheticOptions(days = 120, tau = 25.0, noise = 0.2))
-
-        val analysis = CircadianAlgorithmRegistry.analyze(
-            records = records,
-            algorithmId = CircadianAlgorithmRegistry.ADAPTIVE_KALMAN_ID,
-            overrides = mapOf(
-                "evidence_min_drift_delta" to 1.0,
-                "commit_min_drift_delta" to 0.5,
-                "evidence_fit_improvement" to 5.0,
-                "commit_fit_improvement" to 2.0,
-                "evidence_max_mean_loss" to 0.01,
-                "commit_max_mean_loss" to 0.10,
-                "evidence_max_half_slope_difference" to 0.20,
-                "commit_max_half_slope_difference" to 0.80,
-            ),
-        )
-
-        assertTrue(analysis.days.isNotEmpty())
-    }
-
-    @Test
-    fun productionAndExperimentalKalmanShareBaseDynamicsWithoutATransition() {
-        val records = generateSyntheticRecords(SyntheticOptions(days = 120, tau = 24.5, noise = 0.2))
-
-        val production = CircadianAlgorithmRegistry.analyze(
-            records,
-            algorithmId = CircadianAlgorithmRegistry.KALMAN_ID,
-        )
-        val experimental = CircadianAlgorithmRegistry.analyze(
-            records,
-            algorithmId = CircadianAlgorithmRegistry.ADAPTIVE_KALMAN_ID,
-        )
-
-        assertEquals(production.days, experimental.days)
-        assertEquals(production.globalTau, experimental.globalTau, 0.0)
-    }
-
-}
-
-private fun assertParameter(
-    parameter: CircadianNumericParameter,
-    default: Double,
-    minimum: Double,
-    maximum: Double,
-    steps: Int,
-) {
-    assertEquals(default, parameter.defaultValue, 0.0)
-    assertEquals(minimum, parameter.minValue, 0.0)
-    assertEquals(maximum, parameter.maxValue, 0.0)
-    assertEquals(steps, parameter.steps)
 }

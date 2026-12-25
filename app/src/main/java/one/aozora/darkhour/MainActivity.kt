@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -34,7 +33,6 @@ import one.aozora.darkhour.data.SleepExportRange
 import one.aozora.darkhour.data.SleepFileDecoderRegistry
 import one.aozora.darkhour.data.shouldOfferHealthConnectSetup
 import one.aozora.darkhour.data.settings.AppSettingsStore
-import one.aozora.darkhour.core.circadian.adaptive.AdaptiveKalmanDiagnostics
 import one.aozora.darkhour.ui.DarkHourApp
 import one.aozora.darkhour.ui.DemoData
 import one.aozora.darkhour.ui.theme.DarkHourTheme
@@ -140,11 +138,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (BuildConfig.DEBUG) {
-            AdaptiveKalmanDiagnostics.logger = { message ->
-                Log.d(ADAPTIVE_KALMAN_LOG_TAG, message)
-            }
-        }
         appSettings = AppSettingsStore(this)
         val startupSettings = appSettings.read()
         val startupDisplayOptions = appSettings.readDisplayOptions()
@@ -295,13 +288,6 @@ class MainActivity : ComponentActivity() {
                 launchHealthPermissionRequest(request.copy(resumedAfterSetup = true))
             }
         }
-    }
-
-    override fun onDestroy() {
-        if (BuildConfig.DEBUG) {
-            AdaptiveKalmanDiagnostics.logger = null
-        }
-        super.onDestroy()
     }
 
     private fun beginSleepWriteAction(action: SleepWriteAction) {
@@ -523,4 +509,3 @@ internal class HealthConnectHostViewModel : ViewModel() {
     }
 }
 
-private const val ADAPTIVE_KALMAN_LOG_TAG = "DarkHourAdaptiveKalman"
