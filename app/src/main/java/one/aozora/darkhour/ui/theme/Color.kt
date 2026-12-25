@@ -77,8 +77,6 @@ data class DarkHourColors(
     val actogramOverlayConfidenceAlphaScale: Float,
     val actogramScheduleAlpha: Float,
     val actogramScheduleSelectedAlpha: Float,
-    val developerFabContainer: Color,
-    val developerFabContent: Color,
 )
 
 internal val DarkHourDarkColors = DarkHourColors(
@@ -127,8 +125,6 @@ internal val DarkHourDarkColors = DarkHourColors(
     actogramOverlayConfidenceAlphaScale = 0.25f,
     actogramScheduleAlpha = 0.22f,
     actogramScheduleSelectedAlpha = 0.36f,
-    developerFabContainer = CircadianForecast,
-    developerFabContent = SurfaceDark,
 )
 
 internal val DarkHourLightColors = DarkHourColors(
@@ -177,6 +173,4 @@ internal val DarkHourLightColors = DarkHourColors(
     actogramOverlayConfidenceAlphaScale = 0.22f,
     actogramScheduleAlpha = 0.20f,
     actogramScheduleSelectedAlpha = 0.34f,
-    developerFabContainer = Color(0xFFE09F1F),
-    developerFabContent = Color(0xFF18181D),
 )

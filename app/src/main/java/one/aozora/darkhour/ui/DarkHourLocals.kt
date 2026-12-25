@@ -5,7 +5,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import one.aozora.darkhour.core.circadian.CircadianAnalysis
-import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.core.periodogram.PeriodogramResult
 import one.aozora.darkhour.data.HealthConnectAccess
@@ -50,34 +49,6 @@ data class ActogramDisplayState(
     val onEnterForecastMode: () -> Unit = {},
     val onCommitForecastMode: (Int) -> Unit = {},
     val onCancelForecastMode: () -> Unit = {},
-)
-
-/** Session-only debug tuning. This deliberately has no persistence boundary. */
-@Immutable
-data class DeveloperCircadianState(
-    val algorithmId: String,
-    val overridesByAlgorithm: Map<String, Map<String, Double>>,
-    val onAlgorithmChange: (String) -> Unit,
-    val onParameterChange: (String, Double) -> Unit,
-    val onParameterReset: (String) -> Unit,
-    val sleepInjection: DeveloperSleepInjectionState,
-) {
-    val activeOverrides: Map<String, Double>
-        get() = overridesByAlgorithm[algorithmId].orEmpty()
-
-    val activeAlgorithm
-        get() = CircadianAlgorithmRegistry.algorithm(algorithmId)
-}
-
-/** Debug-only, process-local sleep injection. No record is persisted or sent to Health Connect. */
-@Immutable
-data class DeveloperSleepInjectionState(
-    val form: DebugSleepInjectionForm,
-    val injectedRecordCount: Int,
-    val error: String?,
-    val onFormChange: (DebugSleepInjectionForm) -> Unit,
-    val onAdd: () -> Unit,
-    val onClear: () -> Unit,
 )
 
 @Immutable
@@ -140,10 +111,6 @@ val LocalActogramDisplay = compositionLocalOf<ActogramDisplayState> {
     error("LocalActogramDisplay was not provided")
 }
 
-val LocalDeveloperCircadian = compositionLocalOf<DeveloperCircadianState> {
-    error("LocalDeveloperCircadian was not provided")
-}
-
 val LocalScheduleState = compositionLocalOf<ScheduleState> {
     error("LocalScheduleState was not provided")
 }
@@ -157,7 +124,6 @@ fun DarkHourStateProvider(
     sleepAnalysis: SleepAnalysisState,
     appSettings: AppSettingsState,
     actogramDisplay: ActogramDisplayState,
-    developerCircadian: DeveloperCircadianState,
     schedule: ScheduleState,
     healthConnect: HealthConnectState,
     content: @Composable () -> Unit,
@@ -166,7 +132,6 @@ fun DarkHourStateProvider(
         LocalSleepAnalysis provides sleepAnalysis,
         LocalAppSettings provides appSettings,
         LocalActogramDisplay provides actogramDisplay,
-        LocalDeveloperCircadian provides developerCircadian,
         LocalScheduleState provides schedule,
         LocalHealthConnectState provides healthConnect,
         content = content,

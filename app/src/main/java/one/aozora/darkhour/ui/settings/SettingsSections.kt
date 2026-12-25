@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.R
+import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.data.HistoryPermissionState
@@ -41,7 +42,39 @@ internal fun AnalysisSettingsSection(
     }
     val displayedForecastDays = pendingForecastDays.roundToInt()
 
+    val selectedAlgorithmId = CircadianAlgorithmRegistry.algorithm(settings.circadianAlgorithmId).id
+
     SettingsSection("Analysis") {
+        SettingsControlGroup {
+            Text("Circadian model", style = MaterialTheme.typography.bodyLarge)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val options = listOf(
+                    CircadianAlgorithmRegistry.CSF_ID to "Classic",
+                    CircadianAlgorithmRegistry.CIRCULAR_SSM_ID to "Experimental",
+                )
+                options.forEachIndexed { index, (algorithmId, label) ->
+                    SegmentedButton(
+                        selected = selectedAlgorithmId == algorithmId,
+                        onClick = {
+                            if (selectedAlgorithmId != algorithmId) {
+                                onSettingsChange(settings.copy(circadianAlgorithmId = algorithmId))
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                        modifier = Modifier.testTag("circadian_algorithm_$algorithmId"),
+                    ) {
+                        Text(label)
+                    }
+                }
+            }
+            SettingsSupportingText(
+                if (selectedAlgorithmId == CircadianAlgorithmRegistry.CIRCULAR_SSM_ID) {
+                    "New experimental model for shifting schedules and irregular sleep."
+                } else {
+                    "Original circadian estimation model."
+                },
+            )
+        }
         SettingsSwitch("Include naps", settings.includeNaps) {
             onSettingsChange(settings.copy(includeNaps = it))
         }

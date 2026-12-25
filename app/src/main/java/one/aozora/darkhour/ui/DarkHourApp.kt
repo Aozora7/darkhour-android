@@ -176,7 +176,6 @@ fun DarkHourApp(
             sleepAnalysis = appState.sleepAnalysis,
             appSettings = appState.appSettings,
             actogramDisplay = appState.actogramDisplay,
-            developerCircadian = appState.developerCircadian,
             schedule = scheduleState,
             healthConnect = appState.healthConnect,
         ) {

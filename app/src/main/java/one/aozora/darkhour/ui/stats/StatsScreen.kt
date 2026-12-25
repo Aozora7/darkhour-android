@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.core.circadian.CircadianAnalyzer
 import one.aozora.darkhour.core.periodogram.PeriodogramResult
 import one.aozora.darkhour.core.periodogram.buildPeriodogramAnchors
@@ -34,7 +35,6 @@ import one.aozora.darkhour.core.periodogram.computePeriodogram
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.data.HistoryPermissionState
 import one.aozora.darkhour.ui.LocalAppSettings
-import one.aozora.darkhour.ui.LocalDeveloperCircadian
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalSleepAnalysis
 import one.aozora.darkhour.ui.emptyCircadianAnalysis
@@ -47,11 +47,9 @@ fun StatsScreen(
     onPagerScrollBlockedChange: (Boolean) -> Unit = {},
 ) {
     val selectedAnalysis = LocalSleepAnalysis.current
-    val developerCircadian = LocalDeveloperCircadian.current
-    val statsOverrides = remember(developerCircadian.activeOverrides) {
-        statsCircadianOverrides(developerCircadian.activeOverrides)
-    }
     val (settings, onSettingsChange) = LocalAppSettings.current
+    val algorithmId = CircadianAlgorithmRegistry.algorithm(settings.circadianAlgorithmId).id
+    val statsOverrides = remember { statsCircadianOverrides() }
     val healthConnect = LocalHealthConnectState.current
     val statsAllRecords = healthConnect.statsAllRecords
     val showDataScopeToggle = healthConnect.dataRange != HealthDataRange.ENTIRE_HISTORY
@@ -89,21 +87,21 @@ fun StatsScreen(
         StatsDataScope.AllAvailable -> allDataRecords.orEmpty()
     }
     var analysis by remember {
-        mutableStateOf(emptyCircadianAnalysis(developerCircadian.algorithmId))
+        mutableStateOf(emptyCircadianAnalysis(algorithmId))
     }
     LaunchedEffect(
         records,
-        developerCircadian.algorithmId,
+        algorithmId,
         statsOverrides,
     ) {
         analysis = if (records.isEmpty()) {
-            emptyCircadianAnalysis(developerCircadian.algorithmId)
+            emptyCircadianAnalysis(algorithmId)
         } else {
             withContext(Dispatchers.Default) {
                 CircadianAnalyzer.analyze(
                     records,
                     extraDays = 0,
-                    algorithmId = developerCircadian.algorithmId,
+                    algorithmId = algorithmId,
                     overrides = statsOverrides,
                 )
             }

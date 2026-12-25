@@ -17,11 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,12 +37,10 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import one.aozora.darkhour.BuildConfig
 import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HistoryPermissionState
 import one.aozora.darkhour.ui.LocalActogramDisplay
 import one.aozora.darkhour.ui.LocalAppSettings
-import one.aozora.darkhour.ui.LocalDeveloperCircadian
 import one.aozora.darkhour.ui.LocalHealthConnectState
 import one.aozora.darkhour.ui.LocalScheduleState
 import one.aozora.darkhour.ui.theme.DarkHourIcons
@@ -64,7 +59,6 @@ fun ActogramScreen(
     val (settings, onSettingsChange) = LocalAppSettings.current
     val schedule = LocalScheduleState.current
     val healthConnect = LocalHealthConnectState.current
-    val developerCircadian = LocalDeveloperCircadian.current
 
     if (healthConnect.access != HealthConnectAccess.CONNECTED) {
         HealthConnectGate(
@@ -79,7 +73,6 @@ fun ActogramScreen(
 
     val useIsoDateTime = settings.useIsoDateTime
     var showOptions by remember { mutableStateOf(false) }
-    var showDeveloperTools by remember { mutableStateOf(false) }
     var selection by remember(layout) { mutableStateOf<ActogramSelection?>(null) }
     var visibleForecastDays by remember(settings.forecastDays, isForecastMode) {
         mutableIntStateOf(settings.forecastDays)
@@ -143,19 +136,6 @@ fun ActogramScreen(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
-                }
-            }
-            if (BuildConfig.DEBUG && !isForecastMode) {
-                SmallFloatingActionButton(
-                    onClick = { showDeveloperTools = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(12.dp)
-                        .testTag("circadian_developer_tools"),
-                    containerColor = colors.developerFabContainer,
-                    contentColor = colors.developerFabContent,
-                ) {
-                    Icon(Icons.Outlined.Build, contentDescription = "Circadian developer tools")
                 }
             }
             if (
@@ -242,12 +222,6 @@ fun ActogramScreen(
             options = options,
             onOptionsChange = onOptionsChange,
             onDismiss = { showOptions = false },
-        )
-    }
-    if (BuildConfig.DEBUG && showDeveloperTools) {
-        CircadianDeveloperSheet(
-            state = developerCircadian,
-            onDismiss = { showDeveloperTools = false },
         )
     }
 }

@@ -1,6 +1,7 @@
 package one.aozora.darkhour.ui.settings
 
 import androidx.compose.runtime.Immutable
+import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import java.time.DayOfWeek
 import java.time.YearMonth
 
@@ -47,6 +48,7 @@ data class PeriodogramRangeSelection(
 
 @Immutable
 data class AppSettings(
+    val circadianAlgorithmId: String = CircadianAlgorithmRegistry.defaultAlgorithm.id,
     val includeNaps: Boolean = true,
     val forecastDays: Int = 2,
     val useIsoDateTime: Boolean = false,

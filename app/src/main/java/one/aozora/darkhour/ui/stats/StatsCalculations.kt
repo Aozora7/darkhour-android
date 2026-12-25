@@ -102,7 +102,7 @@ internal fun filterSleepRecordsByEndMonth(
 private fun monthOffset(newest: YearMonth, month: YearMonth): Int =
     ChronoUnit.MONTHS.between(month, newest).toInt().coerceAtLeast(0)
 
-internal fun statsCircadianOverrides(overrides: Map<String, Double>): Map<String, Double> =
+internal fun statsCircadianOverrides(overrides: Map<String, Double> = emptyMap()): Map<String, Double> =
     overrides + ("smoothing_days" to STATS_CSF_SMOOTHING_DAYS)
 
 internal fun statsScopeSummary(

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import one.aozora.darkhour.core.circadian.CircadianAnalysis
+import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.core.circadian.CircadianAnalyzer
 import one.aozora.darkhour.core.circadian.CircadianDay
 import one.aozora.darkhour.core.model.SleepRecord
@@ -39,7 +40,6 @@ internal fun rememberDerivedSleepAnalysis(
     displayRecords: List<SleepRecord>,
     analysisRecords: List<SleepRecord>,
     settings: AppSettings,
-    developerState: DeveloperCircadianState,
     forecastDaysOverride: Int? = null,
 ): DerivedSleepAnalysis {
     val filteredDisplayRecords = remember(displayRecords, settings.includeNaps) {
@@ -48,7 +48,7 @@ internal fun rememberDerivedSleepAnalysis(
     val filteredAnalysisRecords = remember(analysisRecords, settings.includeNaps) {
         analysisRecords.filteredByNapPreference(settings.includeNaps)
     }
-    val activeOverrides = developerState.activeOverrides
+    val algorithmId = CircadianAlgorithmRegistry.algorithm(settings.circadianAlgorithmId).id
     val requestedForecastDays = (forecastDaysOverride ?: settings.forecastDays)
         .coerceIn(0, MAX_FORECAST_DAYS)
     val actogramForecastDays = actogramForecastDays(requestedForecastDays)
@@ -56,7 +56,7 @@ internal fun rememberDerivedSleepAnalysis(
     var computedActogramAnalysis by remember {
         mutableStateOf(
             ComputedActogramAnalysis(
-                analysis = emptyCircadianAnalysis(developerState.algorithmId),
+                analysis = emptyCircadianAnalysis(algorithmId),
                 requestedForecastDays = 0,
             ),
         )
@@ -67,12 +67,11 @@ internal fun rememberDerivedSleepAnalysis(
         filteredAnalysisRecords,
         actogramForecastDays,
         requestedForecastDays,
-        developerState.algorithmId,
-        activeOverrides,
+        algorithmId,
     ) {
         computedActogramAnalysis = if (filteredAnalysisRecords.isEmpty()) {
             ComputedActogramAnalysis(
-                analysis = emptyCircadianAnalysis(developerState.algorithmId),
+                analysis = emptyCircadianAnalysis(algorithmId),
                 requestedForecastDays = requestedForecastDays,
             )
         } else {
@@ -80,8 +79,7 @@ internal fun rememberDerivedSleepAnalysis(
                 CircadianAnalyzer.analyze(
                     filteredAnalysisRecords,
                     extraDays = actogramForecastDays,
-                    algorithmId = developerState.algorithmId,
-                    overrides = activeOverrides,
+                    algorithmId = algorithmId,
                 )
             }
             ComputedActogramAnalysis(

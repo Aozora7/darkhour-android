@@ -9,7 +9,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -183,52 +182,21 @@ class DarkHourAppTest {
     }
 
     @Test
-    fun debugCircadianToolsGenerateControlsForTheSelectedAlgorithm() {
+    fun circadianModelCanBeSwitchedInSettings() {
         setContent()
 
-        composeRule.onNodeWithTag("circadian_developer_tools").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("circadian_developer_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("circadian_parameter_tau_prior").assertIsDisplayed()
-        composeRule.onNodeWithTag("circadian_reset_tau_prior").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("circadian_developer_tools").assertCountEquals(0)
 
-        composeRule.onNodeWithTag("circadian_algorithm_unwrapped-kalman-v1").performClick()
+        composeRule.onNodeWithTag("destination_settings").performClick()
+        composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("circadian_parameter_drift_prior").assertIsDisplayed()
-        composeRule.onAllNodesWithTag("circadian_parameter_tau_prior").assertCountEquals(0)
-    }
+        composeRule.onNodeWithTag("circadian_algorithm_csf-v1").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("circadian_algorithm_circular-ssm-v1").assertIsDisplayed().performClick()
 
-    @Test
-    fun debugCircadianParameterResetRestoresTheDefaultValue() {
-        setContent()
-
-        composeRule.onNodeWithTag("circadian_developer_tools").performClick()
-        composeRule.onNodeWithTag("circadian_reset_tau_prior").assertIsNotEnabled()
-
-        composeRule.onNodeWithTag("circadian_parameter_tau_prior").performTouchInput {
-            click(Offset(width * 0.2f, centerY))
-        }
-        composeRule.onNodeWithTag("circadian_reset_tau_prior").assertIsEnabled().performClick()
-        composeRule.onNodeWithTag("circadian_reset_tau_prior").assertIsNotEnabled()
-    }
-
-    @Test
-    fun debugSleepInjectionHasSeparateTabAndSessionControls() {
-        setContent()
-
-        composeRule.onNodeWithTag("circadian_developer_tools").performClick()
-        composeRule.onNodeWithTag("circadian_developer_tab_sleep_injection").performClick()
-
-        composeRule.onNodeWithTag("sleep_injection_date").assertIsDisplayed()
-        composeRule.onNodeWithTag("sleep_injection_time_from").assertIsDisplayed()
-        composeRule.onNodeWithTag("sleep_injection_time_to").assertIsDisplayed()
-        composeRule.onNodeWithTag("sleep_injection_drift").assertIsDisplayed()
-        composeRule.onNodeWithTag("sleep_injection_days").assertIsDisplayed()
-        composeRule.onNodeWithText("Injected records: 0").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("sleep_injection_add").performClick()
-        composeRule.onNodeWithText("Injected records: 1").assertIsDisplayed()
-        composeRule.onNodeWithTag("sleep_injection_clear").performClick()
-        composeRule.onNodeWithText("Injected records: 0").assertIsDisplayed()
+        composeRule.onNodeWithTag("circadian_algorithm_circular-ssm-v1").assertIsSelected()
+        composeRule.onNodeWithText(
+            "New experimental model for shifting schedules and irregular sleep.",
+        ).assertIsDisplayed()
     }
 
     @Test

@@ -3,6 +3,7 @@ package one.aozora.darkhour.data.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import one.aozora.darkhour.core.circadian.CircadianAlgorithmRegistry
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.schedule.ScheduleDateRange
@@ -33,7 +34,11 @@ class AppSettingsStore(context: Context) {
 
     fun write(settings: AppSettings) {
         preferences.edit {
-            putBoolean(INCLUDE_NAPS_KEY, settings.includeNaps)
+            putString(
+                CIRCADIAN_ALGORITHM_ID_KEY,
+                CircadianAlgorithmRegistry.algorithm(settings.circadianAlgorithmId).id,
+            )
+                .putBoolean(INCLUDE_NAPS_KEY, settings.includeNaps)
                 .putInt(FORECAST_DAYS_KEY, settings.forecastDays.coerceIn(0, MAX_FORECAST_DAYS))
                 .putBoolean(USE_ISO_DATE_TIME_KEY, settings.useIsoDateTime)
                 .putString(THEME_MODE_KEY, settings.themeMode.name)
@@ -111,6 +116,7 @@ class AppSettingsStore(context: Context) {
     }
 }
 
+private const val CIRCADIAN_ALGORITHM_ID_KEY = "circadian_algorithm_id"
 private const val INCLUDE_NAPS_KEY = "include_naps"
 private const val FORECAST_DAYS_KEY = "forecast_days"
 private const val USE_ISO_DATE_TIME_KEY = "use_iso_date_time"
@@ -141,6 +147,10 @@ private const val HEALTH_DATA_RANGE_HISTORY = "history"
 private fun SharedPreferences.readAppSettings(): AppSettings {
     val defaults = AppSettings()
     return AppSettings(
+        circadianAlgorithmId = CircadianAlgorithmRegistry.algorithm(
+            getString(CIRCADIAN_ALGORITHM_ID_KEY, defaults.circadianAlgorithmId)
+                ?: defaults.circadianAlgorithmId,
+        ).id,
         includeNaps = getBoolean(INCLUDE_NAPS_KEY, defaults.includeNaps),
         forecastDays = getInt(FORECAST_DAYS_KEY, defaults.forecastDays).coerceIn(0, MAX_FORECAST_DAYS),
         useIsoDateTime = getBoolean(USE_ISO_DATE_TIME_KEY, defaults.useIsoDateTime),

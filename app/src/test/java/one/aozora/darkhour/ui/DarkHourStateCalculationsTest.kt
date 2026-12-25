@@ -22,36 +22,6 @@ class DarkHourStateCalculationsTest {
     }
 
     @Test
-    fun developerDisplayRecordsKeepAllRecordsInTimeOrder() {
-        val existing = sleepRecord(1, "2026-01-02T00:00:00Z")
-        val injected = sleepRecord(2, "2026-01-01T00:00:00Z")
-
-        assertEquals(
-            listOf(injected, existing),
-            listOf(existing).withDeveloperDisplayRecords(listOf(injected), isDebug = true),
-        )
-    }
-
-    @Test
-    fun developerAnalysisRecordsDeduplicateByLogId() {
-        val existing = sleepRecord(1, "2026-01-02T00:00:00Z")
-        val duplicate = sleepRecord(1, "2026-01-01T00:00:00Z")
-        val injected = sleepRecord(2, "2026-01-03T00:00:00Z")
-
-        assertEquals(
-            listOf(existing, injected),
-            listOf(existing).withDeveloperAnalysisRecords(
-                listOf(duplicate, injected),
-                isDebug = true,
-            ),
-        )
-        assertEquals(
-            listOf(existing),
-            listOf(existing).withDeveloperAnalysisRecords(listOf(injected), isDebug = false),
-        )
-    }
-
-    @Test
     fun actogramForecastAddsOneDayOnlyWhenForecastingIsEnabled() {
         assertEquals(0, actogramForecastDays(0))
         assertEquals(0, actogramForecastDays(-1))

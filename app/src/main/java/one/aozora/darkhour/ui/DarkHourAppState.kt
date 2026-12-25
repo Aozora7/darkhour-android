@@ -9,7 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
-import one.aozora.darkhour.BuildConfig
 import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.data.HealthConnectAccess
 import one.aozora.darkhour.data.HealthConnectFileOperation
@@ -32,7 +31,6 @@ data class DarkHourAppState(
     val sleepAnalysis: SleepAnalysisState,
     val appSettings: AppSettingsState,
     val actogramDisplay: ActogramDisplayState,
-    val developerCircadian: DeveloperCircadianState,
     val schedule: ScheduleState,
     val healthConnect: HealthConnectState,
 )
@@ -155,28 +153,11 @@ fun rememberDarkHourAppState(
 @Composable
 internal fun rememberDarkHourAppState(input: DarkHourAppStateInput): DarkHourAppState {
     val userState = rememberUserState(input)
-    val developerSession = rememberDeveloperCircadianSession(
-        records = input.records,
-        isDebug = BuildConfig.DEBUG,
-    )
-    val displayRecords = remember(input.records, developerSession.injectedRecords) {
-        input.records.withDeveloperDisplayRecords(
-            developerSession.injectedRecords,
-            BuildConfig.DEBUG,
-        )
-    }
-    val analysisRecords = remember(input.analysisRecords, developerSession.injectedRecords) {
-        input.analysisRecords.withDeveloperAnalysisRecords(
-            developerSession.injectedRecords,
-            BuildConfig.DEBUG,
-        )
-    }
     var isForecastMode by remember { mutableStateOf(false) }
     val derivedAnalysis = rememberDerivedSleepAnalysis(
-        displayRecords = displayRecords,
-        analysisRecords = analysisRecords,
+        displayRecords = input.records,
+        analysisRecords = input.analysisRecords,
         settings = userState.appSettings.settings,
-        developerState = developerSession.state,
         forecastDaysOverride = if (isForecastMode) MAX_FORECAST_DAYS else null,
     )
     LaunchedEffect(derivedAnalysis.canEnterForecastMode) {
@@ -225,18 +206,12 @@ internal fun rememberDarkHourAppState(input: DarkHourAppStateInput): DarkHourApp
         onCommitForecastMode = onCommitForecastMode,
         onCancelForecastMode = onCancelForecastMode,
     )
-    val statsAllRecords = input.healthConnect.statsAllRecords?.withDeveloperAnalysisRecords(
-        developerSession.injectedRecords,
-        BuildConfig.DEBUG,
-    )
-
     return DarkHourAppState(
         sleepAnalysis = derivedAnalysis.state,
         appSettings = userState.appSettings,
         actogramDisplay = actogramDisplay,
-        developerCircadian = developerSession.state,
         schedule = userState.schedule,
-        healthConnect = input.healthConnect.copy(statsAllRecords = statsAllRecords),
+        healthConnect = input.healthConnect,
     )
 }
 
