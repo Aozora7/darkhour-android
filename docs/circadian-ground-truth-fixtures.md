@@ -103,9 +103,14 @@ uv run tools/ground_truth/gt_tool.py chunk data/<name>.json \
 uv run tools/ground_truth/gt_tool.py validate data/<name>.ground-truth.json
 ```
 
-For human review after labeling, optionally export `:core` algorithm
-predictions and build a self-contained interactive HTML5 Canvas actogram
-viewer:
+For human review after labeling, generate predictions and interactive HTML
+reports for every export in `data/` in one command:
+
+```sh
+uv run tools/ground_truth/render_reviews.py
+```
+
+Or run a single file manually:
 
 ```sh
 ./gradlew :core:exportCircadianPredictions -PexportInput=data/<name>.json

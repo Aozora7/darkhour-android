@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import java.util.stream.Collectors
 
 const val CIRCADIAN_PREDICTIONS_FORMAT = "one.aozora.darkhour.circadian-predictions"
 const val CIRCADIAN_PREDICTIONS_SCHEMA_VERSION = 1
@@ -27,12 +28,10 @@ object CircadianPredictionExporter {
         }
         val inputArg = options["input"].orEmpty().trim()
         require(inputArg.isNotEmpty()) {
-            "Pass -PexportInput=<path-to-health-connect-sleep.json> to :core:exportCircadianPredictions."
+            "Pass -PexportInput=<path-to-sleep-export-or-dir> to :core:exportCircadianPredictions."
         }
         val inputPath = Path.of(inputArg).toAbsolutePath().normalize()
-        require(Files.isRegularFile(inputPath)) {
-            "Sleep export not found: $inputPath"
-        }
+        val inputPaths = resolveInputPaths(inputPath)
         val requested = options["algorithms"] ?: "all"
         val algorithms = if (requested == "all") {
             CircadianAlgorithmRegistry.algorithms
@@ -45,30 +44,56 @@ object CircadianPredictionExporter {
         }
         val extraDays = (options["extra-days"] ?: "0").toInt().coerceAtLeast(0)
         val outputArg = Path.of(options.getValue("output"))
-        val outputFile = if (outputArg.fileName.toString().endsWith(".json")) {
-            outputArg
-        } else {
-            val stem = inputPath.fileName.toString().removeSuffix(".json")
-            outputArg.resolve("$stem.predictions.json")
+        val outputIsSingleFile = outputArg.fileName.toString().endsWith(".json")
+        require(!outputIsSingleFile || inputPaths.size == 1) {
+            "When exporting a directory of sleep files, --output must be a directory: $outputArg"
         }
 
-        val export = HealthConnectExportLoader.load(inputPath)
-        val analyses = algorithms.map { definition ->
-            CircadianAlgorithmRegistry.analyze(
-                records = export.analysisRecords,
-                extraDays = extraDays,
-                algorithmId = definition.id,
+        for (sourcePath in inputPaths) {
+            val outputFile = if (outputIsSingleFile) {
+                outputArg
+            } else {
+                val stem = sourcePath.fileName.toString().removeSuffix(".json")
+                outputArg.resolve("$stem.predictions.json")
+            }
+
+            val export = HealthConnectExportLoader.load(sourcePath)
+            val analyses = algorithms.map { definition ->
+                CircadianAlgorithmRegistry.analyze(
+                    records = export.analysisRecords,
+                    extraDays = extraDays,
+                    algorithmId = definition.id,
+                )
+            }
+            writePredictions(
+                outputFile = outputFile,
+                sourceFile = sourcePath.fileName.toString(),
+                zoneId = export.zoneId.id,
+                rawSessionCount = export.rawSessionCount,
+                analysisRecordCount = export.analysisRecords.size,
+                analyses = analyses,
             )
+            println("Wrote ${analyses.size} algorithm prediction(s) to ${outputFile.toAbsolutePath()}")
         }
-        writePredictions(
-            outputFile = outputFile,
-            sourceFile = inputPath.fileName.toString(),
-            zoneId = export.zoneId.id,
-            rawSessionCount = export.rawSessionCount,
-            analysisRecordCount = export.analysisRecords.size,
-            analyses = analyses,
-        )
-        println("Wrote ${analyses.size} algorithm prediction(s) to ${outputFile.toAbsolutePath()}")
+    }
+
+    internal fun resolveInputPaths(inputPath: Path): List<Path> = when {
+        Files.isRegularFile(inputPath) -> listOf(inputPath)
+        Files.isDirectory(inputPath) -> Files.list(inputPath).use { stream ->
+            stream
+                .filter { Files.isRegularFile(it) }
+                .filter { path ->
+                    val name = path.fileName.toString()
+                    name.endsWith(".json") &&
+                        !name.endsWith(".ground-truth.json") &&
+                        !name.endsWith(".predictions.json")
+                }
+                .sorted()
+                .collect(Collectors.toList())
+        }.also { paths ->
+            require(paths.isNotEmpty()) { "No sleep export JSON files found in: $inputPath" }
+        }
+        else -> throw IllegalArgumentException("Sleep export not found: $inputPath")
     }
 
     internal fun writePredictions(

@@ -453,3 +453,41 @@ def test_validator_excludes_marathon_rebounds_and_skips_bracketed_gap_drift(tmp_
     assert report.stats["consolidatedSleepFit"]["count"] == 2  # marathon excluded
     assert report.stats["consolidatedSleepFit"]["absMeanHours"] == pytest.approx(0.0)
     assert not any("drift" in w.lower() or "kink" in w.lower() for w in report.warnings)
+
+
+def test_render_reviews_discovers_exports_and_renders_html(tmp_path: Path) -> None:
+    import render_reviews
+
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "out"
+    data_dir.mkdir()
+    out_dir.mkdir()
+
+    _write_sample_export(data_dir / "alpha.json")
+    _write_sample_companion(data_dir / "alpha.ground-truth.json", "alpha.json")
+    _write_sample_export(data_dir / "beta.json")
+    (out_dir / "alpha.predictions.json").write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.circadian-predictions",
+                "schemaVersion": 1,
+                "algorithms": [{"id": "csf-v1", "globalTau": 24.5, "globalDailyDrift": 0.5, "days": []}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    found = render_reviews.discover_sleep_exports(data_dir)
+    assert [p.name for p in found] == ["alpha.json", "beta.json"]
+    assert [p.name for p in render_reviews.discover_sleep_exports(data_dir, ["beta"])] == ["beta.json"]
+
+    rendered = render_reviews.render_all_reviews(
+        data_dir=data_dir,
+        out_dir=out_dir,
+        skip_predictions=True,
+    )
+    assert [p.name for p in rendered] == ["alpha.review.html", "beta.review.html"]
+    alpha_html = (out_dir / "alpha.review.html").read_text(encoding="utf-8")
+    assert "csf-v1" in alpha_html
+    assert "initial anchor" in alpha_html
+
