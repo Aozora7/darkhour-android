@@ -12,7 +12,7 @@ Bump `version` in the frontmatter and heading whenever the labeling rubric, sche
 
 ## Non-Negotiable Independence Rule
 
-- **Never run `:core` circadian estimators** (`csf-v1`, `unwrapped-kalman-v1`, `adaptive-kalman-v1`, `:core:exportCircadianPredictions`, `:core:groundTruthScore`, etc.) or inspect algorithm predictions **before** labeling is finished.
+- **Never run `:core` circadian estimators** (`csf-v1`, `circular-ssm-v1`, `:core:exportCircadianPredictions`, `:core:groundTruthScore`, etc.) or inspect algorithm predictions **before** labeling is finished.
 - Label solely from raw sleep data rendered by `tools/ground_truth/gt_tool.py` (`info`, `overview`, `chunk`, `validate`) and chronobiological reasoning.
 - Only run `:core:exportCircadianPredictions` and `gt_tool.py html --predictions ...` **after** the companion file is saved and validated, to produce a review report for the human.
 

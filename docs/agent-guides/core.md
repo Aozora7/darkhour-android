@@ -23,39 +23,34 @@ All calculations must remain deterministic and JVM-testable.
 
 `CircadianAlgorithmRegistry` is the central catalog and execution boundary.
 
-- Stable algorithm IDs are persisted and exposed to developer tooling; do not
-  rename them casually:
+- Stable algorithm IDs are persisted in user settings and used by evaluation
+  tooling; do not rename them casually:
   - `csf-v1` (production default; `circadian/csf/`, retains intentional parity
     with the web implementation)
   - `circular-ssm-v1` (`circadian/circular/`, 2D circular-phase / switching-drift
     HMM forward-backward smoother with robust mixture likelihood and local
-    midpoint-date anchoring)
-  - `unwrapped-kalman-v1` (`circadian/adaptive/` backed by
-    `circadian/kalman/UnwrappedKalmanTrend.kt`, without change detection)
-  - `adaptive-kalman-v1` (`circadian/adaptive/`, adding experimental change
-    detection)
+    midpoint-date anchoring; selectable as "Experimental" in Settings)
 - Every implementation returns the common `CircadianAnalysis` model and
   identifies its algorithm ID.
 - Parameter metadata and typed-config construction belong beside registry
-  definitions so generic UI and evaluation tooling remain algorithm-neutral.
+  definitions so evaluation tooling stays algorithm-neutral.
 - `CircadianAlgorithmRegistry.analyze()` normalizes overlay confidence across
   algorithms (`OverlayConfidenceNormalization.kt`). Preserve native confidence
   for diagnostics and details; use normalized `overlayConfidence` only for
   comparable overlay opacity.
-- Shared primitives (`WeightedMidpointAnchors.kt`, `Segments.kt`,
-  `DurationSmoothing.kt`, `kalman/UnwrappedKalmanTrend.kt`) must remain free of
+- Shared primitives (`Segments.kt`, `DurationSmoothing.kt`) must remain free of
   UI or Android knowledge.
 
 The production parameter source is:
 
 `core/src/main/resources/one/aozora/darkhour/core/circadian/circadian-algorithm-parameters.tsv`
 
-Keep parameter keys stable because developer overrides and evaluation tools use
-them. Validate bounds, precision, and parsing when changing the resource.
+Keep parameter keys stable because evaluation and tuning tools use them.
+Validate bounds, precision, and parsing when changing the resource.
 
 For detailed model math and evaluation methodology, see
 [csf-circadian-estimation.md](../csf-circadian-estimation.md),
-[kalman-circadian-estimation.md](../kalman-circadian-estimation.md), and
+[circular-ssm-circadian-estimation.md](../circular-ssm-circadian-estimation.md), and
 [circadian-ground-truth-fixtures.md](../circadian-ground-truth-fixtures.md).
 
 ## CSF Parity Contracts
@@ -73,14 +68,11 @@ Synthetic CSF tests and the original web behavior remain the reference for:
 Do not treat CSF parity as a reason to force other registered algorithms through
 CSF-specific implementation details.
 
-## Kalman And Transition Contracts
+## Circular State-Space And Transition Contracts
 
-- Keep the state-space implementation and recent-slope forecast unwrapped in
-  time; wrap only at presentation/model boundaries where required.
 - Preserve deterministic handling of sparse anchors, long gaps, alarm-truncated
-  sleeps, recent-tail forecasts, and abrupt entrainment transitions.
-- Evaluate change-detection tuning for both false transitions and detection
-  latency; a better fit on one fixture is not sufficient evidence.
+  sleeps, DST offset shifts, pre-midnight midpoint-date anchoring, scalloped
+  breakouts, recent-tail forecasts, and abrupt entrainment transitions.
 - Algorithm IDs, confidence semantics, and output dates must remain comparable
   so Stats and Actogram can switch algorithms without feature-specific branches.
 

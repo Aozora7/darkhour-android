@@ -36,7 +36,7 @@ Read the applicable subsystem guide before changing a subsystem:
 
 Reference docs under `docs/`
 ([csf-circadian-estimation.md](docs/csf-circadian-estimation.md),
-[kalman-circadian-estimation.md](docs/kalman-circadian-estimation.md),
+[circular-ssm-circadian-estimation.md](docs/circular-ssm-circadian-estimation.md),
 [circadian-ground-truth-fixtures.md](docs/circadian-ground-truth-fixtures.md))
 document the statistical models and evaluation fixtures.
 
@@ -61,12 +61,11 @@ document the statistical models and evaluation fixtures.
   `CompositionLocal`s (`DarkHourLocals.kt`) and app state holders
   (`DarkHourAppState.kt`). Do not introduce DI, Room, DataStore, or per-screen
   ViewModels during unrelated work.
-- User settings (including `ThemeMode`, ISO date/time display, actogram
-  day-of-week highlights, and Stats range/scope/year preferences), actogram
-  display options, Health Connect range, and schedule entries persist in
-  `SharedPreferences` under `data/settings/AppSettingsStore.kt`. Developer
-  algorithm selection, parameter overrides, and injected sleeps are
-  intentionally in-memory debug state. Keep persisted keys, enum names, and
+- User settings (including circadian algorithm selection, `ThemeMode`, ISO
+  date/time display, actogram day-of-week highlights, and Stats range/scope/year
+  preferences), actogram display options, Health Connect range, and schedule
+  entries persist in `SharedPreferences` under
+  `data/settings/AppSettingsStore.kt`. Keep persisted keys, enum names, and
   serialized formats stable unless a migration is explicitly part of the task.
 
 ## Separation Of Concerns
@@ -103,8 +102,8 @@ rail on wide screens) whose pager swipes and controls stay synchronized.
   `optimization { enable = true }`; custom keep rules live in
   `app/src/main/keepRules/`). Consider serialization/reflection keep rules when
   changing file formats or models.
-- Debug: `one.aozora.darkhour.debug` (real Health Connect + guarded developer
-  tools).
+- Debug: `one.aozora.darkhour.debug` (real Health Connect + debug logging and
+  Android 9–13 direct file-import fallback).
 - Demo: `one.aozora.darkhour.demo` (deterministic `DemoData`; must not perform
   Health Connect file mutations).
 - The Android 9–13 direct file-import fallback is debug-only; never expose it in

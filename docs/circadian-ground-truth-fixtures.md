@@ -131,7 +131,7 @@ project skill `.agents/skills/circadian-ground-truth-labeling/SKILL.md`.
   expands daily `GroundTruthOverlayDay` intervals.
 - `scoreAgainstGroundTruth`, `scoreTauDivergence`, `scoreRegimeTransitions`,
   and `scoreCausalForecastWindow` score registered estimators (`csf-v1`,
-  `unwrapped-kalman-v1`, `adaptive-kalman-v1`) on scorable overlay days.
+  `circular-ssm-v1`) on scorable overlay days.
 
 Run the opt-in Gradle tasks to compare or tune registered algorithms against
 local `/data` companions:

@@ -23,11 +23,10 @@ composables.
 - `ActogramHitTest.kt`: selection hit testing.
 - `ActogramDisplayOptions.kt`: display options model (`ActogramOrder`,
   `ActogramTimeScale`, `ActogramColorMode`, etc.).
-- `ActogramScreen.kt`: destination coordination, top-left header options button,
-  and debug developer FAB.
+- `ActogramScreen.kt`: destination coordination and top-left header options
+  button.
 - `ActogramAccessGate.kt`, `ActogramDetailsPanel.kt`,
-  `ActogramOptionsSheet.kt`, `CircadianDeveloperSheet.kt`: their named UI
-  responsibilities.
+  `ActogramOptionsSheet.kt`: their named UI responsibilities.
 - `ActogramTimeFormatting.kt`: all actogram date/time formatting.
 - `ActogramPreviews.kt`: Light & Dark Compose previews.
 
@@ -122,8 +121,7 @@ must remain proportional to visible rows, not total history.
 
 - The actogram options button lives in the top-left `30.dp` axis-header corner
   (`reservedLeftAxisWidth = 40.dp`, `bottomClearance = 0.dp`) so it never
-  obscures sleep rows in either sort order. Keep the debug-only circadian
-  developer button compact (`SmallFloatingActionButton`).
+  obscures sleep rows in either sort order.
 - Measure the date gutter from the widest visible label at the active text size,
   respecting `reservedLeftAxisWidth`. Drawing and hit testing must use the same
   width. Hidden date labels retain a small fixed gutter inset.

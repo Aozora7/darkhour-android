@@ -15,8 +15,6 @@
   retaining previous results while recomputing to avoid UI flicker.
 - `DarkHourActogramState.kt` derives the actogram layout from records, analysis,
   and schedules.
-- `DarkHourDeveloperState.kt` holds in-memory debug algorithm selection,
-  parameter overrides, and injected sleeps.
 - `DarkHourLocals.kt` defines `compositionLocalOf` providers consumed by
   top-level destinations.
 - `DarkHourDestination.kt` defines top-level destinations;
@@ -68,8 +66,8 @@ component files; pure calculations and presentation models go in helper files.
   `StatsInsightCharts.kt`, and `PeriodogramRangeControl.kt` retain focused
   chart/control rendering with hoisted `Paint`, `Path`, and `PathEffect`
   instances (avoid per-frame allocations inside `Canvas`).
-- Run circadian calculations through the selected registry algorithm and
-  overrides; do not add algorithm-specific UI branches to Stats.
+- Run circadian calculations through the selected registry algorithm; do not add
+  algorithm-specific UI branches to Stats.
 
 ### Schedule
 
@@ -93,9 +91,11 @@ component files; pure calculations and presentation models go in helper files.
 ### Settings
 
 - `SettingsScreen.kt` coordinates settings and section layout.
-- `SettingsSections.kt` owns Analysis, Appearance (`ThemeMode`, ISO date/time
-  display, and actogram day-of-week highlights), Data (Health Connect range and
-  history access), Feedback, and Privacy sections.
+- `SettingsSections.kt` owns Analysis (circadian model selector between Classic
+  `csf-v1` and Experimental `circular-ssm-v1`, nap inclusion, forecast days),
+  Appearance (`ThemeMode`, ISO date/time display, and actogram day-of-week
+  highlights), Data (Health Connect range and history access), Feedback, and
+  Privacy sections.
 - `DayHighlightSheet.kt` owns the customizable per-day-of-week color picker
   sheet and preview strip for `DayOfWeekHighlightMode.CUSTOM`.
 - `SettingsImportExportSection.kt` owns sleep file import, export, and
@@ -111,10 +111,6 @@ component files; pure calculations and presentation models go in helper files.
 
 ## Debug And Demo Behavior
 
-- `DebugSleepInjection.kt` is debug-only developer tooling. Keep it guarded and
-  deterministic enough for focused tests.
-- `CircadianDeveloperSheet.kt` is generated from algorithm registry metadata.
-  Keep it generic across algorithms and parameter resources.
 - `CircadianDebugDiagnostics.kt` must not emit diagnostics in non-debug builds.
 - Demo builds use `DemoData` in place of Health Connect records and disable
   import, deletion, export mutation, and refresh side effects.

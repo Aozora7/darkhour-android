@@ -24,12 +24,15 @@ The practical signal is strong: people usually place their longest, best-scored 
 
 These choices make CSF a robust descriptive model of habitual sleep timing. Its accuracy will be highest when sleep is consolidated and wearable scoring is reliable; it will be weaker during shift work, severe insomnia, intentional sleep restriction, recurrent split sleep, or systematic wearable misclassification. Confidence is an internal model-quality indicator, not a calibrated probability of circadian phase accuracy.
 
-## Mathematical baseline and registry comparison
+## Alternative estimator (`circular-ssm-v1`)
 
-`circadian/kalman/UnwrappedKalmanTrend.kt` provides the linear-Gaussian local-linear-trend primitive used by the registered `unwrapped-kalman-v1` and `adaptive-kalman-v1` algorithms under `circadian/adaptive/`:
-
-`x[t] = [midpoint[t], daily drift[t]]`, with `x[t+1] = [[1, 1], [0, 1]] x[t] + process noise` and `y[t] = midpoint[t] + observation noise`.
-
-An observed clock time is first put on the 24-hour branch nearest the prediction, then updated with the standard scalar Kalman equations and a Rauch–Tung–Striebel backward pass. Anchor weight maps inversely to measurement variance; the same innovation gate remains. This gives the covariance and smoother an unambiguous statistical interpretation that the production heuristic deliberately does not claim.
-
-The Kalman paths are registered in `CircadianAlgorithmRegistry` alongside `csf-v1` (which remains the production default) and can be compared interactively in debug builds via `CircadianDeveloperSheet` or offline via `:core:groundTruthScore` and `:core:groundTruthCausal`. Before replacing CSF as the production default, compare candidates against external references (for example serial DLMO or carefully phenotyped actograms), using participant-level held-out validation, error in inferred midpoint and drift, calibrated uncertainty, robustness to missingness, and clinically relevant failure modes. Synthetic tests can establish arithmetic and regression behavior; they cannot establish circadian validity.
+`circadian/circular/` provides `circular-ssm-v1`, a 2D circular-phase /
+switching-drift HMM forward-backward smoother with robust mixture observation
+likelihood and local midpoint-date anchoring (see
+[circular-ssm-circadian-estimation.md](circular-ssm-circadian-estimation.md)).
+It is registered in `CircadianAlgorithmRegistry` alongside `csf-v1` (which
+remains the default) and can be opted into from Settings ("Experimental") or
+compared offline via `:core:groundTruthScore`, `:core:groundTruthCausal`, and
+the HTML review viewer. Before replacing CSF as the production default, compare
+candidates against external references and held-out user feedback across
+midpoint accuracy, drift tracking, missingness, and edge-forecast behavior.
