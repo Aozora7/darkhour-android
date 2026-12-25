@@ -19,6 +19,18 @@ class CircadianAlgorithmRegistryTest {
             listOf("drift_prior", "phase_variance", "drift_variance", "measurement_variance", "duration_smoothing_sigma"),
             CircadianAlgorithmRegistry.algorithm(CircadianAlgorithmRegistry.KALMAN_ID).parameters.map { it.key },
         )
+        assertEquals(
+            listOf(
+                "obs_sigma",
+                "phase_sigma",
+                "drift_diffusion",
+                "regime_jump",
+                "outlier_prob",
+                "forecast_history_blend",
+                "duration_smoothing_sigma",
+            ),
+            CircadianAlgorithmRegistry.algorithm(CircadianAlgorithmRegistry.CIRCULAR_SSM_ID).parameters.map { it.key },
+        )
 
         CircadianAlgorithmRegistry.algorithms.forEach { definition ->
             assertEquals(definition.parameters.size, definition.parameters.map { it.key }.toSet().size)

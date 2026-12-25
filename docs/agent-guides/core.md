@@ -27,6 +27,9 @@ All calculations must remain deterministic and JVM-testable.
   rename them casually:
   - `csf-v1` (production default; `circadian/csf/`, retains intentional parity
     with the web implementation)
+  - `circular-ssm-v1` (`circadian/circular/`, 2D circular-phase / switching-drift
+    HMM forward-backward smoother with robust mixture likelihood and local
+    midpoint-date anchoring)
   - `unwrapped-kalman-v1` (`circadian/adaptive/` backed by
     `circadian/kalman/UnwrappedKalmanTrend.kt`, without change detection)
   - `adaptive-kalman-v1` (`circadian/adaptive/`, adding experimental change

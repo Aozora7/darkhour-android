@@ -19,3 +19,10 @@ object AdaptiveKalmanGroundTruthAlgorithm : GroundTruthAlgorithm {
     override fun analyze(records: List<SleepRecord>): List<GroundTruthPredictionDay> =
         CircadianAlgorithmRegistry.analyze(records, algorithmId = id).toGroundTruthPrediction()
 }
+
+object CircularSsmGroundTruthAlgorithm : GroundTruthAlgorithm {
+    override val id = CircadianAlgorithmRegistry.CIRCULAR_SSM_ID
+
+    override fun analyze(records: List<SleepRecord>): List<GroundTruthPredictionDay> =
+        CircadianAlgorithmRegistry.analyze(records, algorithmId = id).toGroundTruthPrediction()
+}

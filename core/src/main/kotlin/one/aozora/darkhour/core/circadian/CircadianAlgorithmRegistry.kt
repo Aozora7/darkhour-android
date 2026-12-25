@@ -1,11 +1,14 @@
 package one.aozora.darkhour.core.circadian
 
-import one.aozora.darkhour.core.circadian.csf.CsfConfig
-import one.aozora.darkhour.core.circadian.csf.CsfSmoothingConfig
-import one.aozora.darkhour.core.circadian.csf.analyzeCircadianCsf
 import one.aozora.darkhour.core.circadian.adaptive.AdaptiveKalmanConfig
 import one.aozora.darkhour.core.circadian.adaptive.AdaptiveKalmanTransitionConfig
 import one.aozora.darkhour.core.circadian.adaptive.analyzeCircadianAdaptiveKalman
+import one.aozora.darkhour.core.circadian.circular.CIRCULAR_SSM_ALGORITHM_ID
+import one.aozora.darkhour.core.circadian.circular.CircularSsmConfig
+import one.aozora.darkhour.core.circadian.circular.analyzeCircadianCircularSsm
+import one.aozora.darkhour.core.circadian.csf.CsfConfig
+import one.aozora.darkhour.core.circadian.csf.CsfSmoothingConfig
+import one.aozora.darkhour.core.circadian.csf.analyzeCircadianCsf
 import one.aozora.darkhour.core.model.SleepRecord
 
 /** UI-neutral description of one tunable numeric algorithm parameter. */
@@ -50,6 +53,7 @@ object CircadianAlgorithmRegistry {
 
     const val KALMAN_ID = "unwrapped-kalman-v1"
     const val ADAPTIVE_KALMAN_ID = "adaptive-kalman-v1"
+    const val CIRCULAR_SSM_ID = CIRCULAR_SSM_ALGORITHM_ID
 
     private val csf = object : CircadianAlgorithmDefinition {
         override val id = CSF_ID
@@ -129,7 +133,29 @@ object CircadianAlgorithmRegistry {
             )
     }
 
-    val algorithms: List<CircadianAlgorithmDefinition> = listOf(csf, kalman, adaptiveKalman)
+    private val circularSsm = object : CircadianAlgorithmDefinition {
+        override val id = CIRCULAR_SSM_ID
+        override val displayName = "Circular state-space"
+        override val parameters = CircadianAlgorithmParameters.forAlgorithm(id)
+
+        override fun analyze(records: List<SleepRecord>, extraDays: Int, values: Map<String, Double>): CircadianAnalysis =
+            analyzeCircadianCircularSsm(
+                records = records,
+                extraDays = extraDays,
+                config = CircularSsmConfig(
+                    obsSigmaHours = values.valueOf("obs_sigma"),
+                    phaseSigmaHours = values.valueOf("phase_sigma"),
+                    driftDiffusionProb = values.valueOf("drift_diffusion"),
+                    regimeJumpProb = values.valueOf("regime_jump"),
+                    outlierProb = values.valueOf("outlier_prob"),
+                    forecastHistoryBlend = values.valueOf("forecast_history_blend"),
+                ),
+                durationSmoothing = DurationSmoothingConfig(values.valueOf("duration_smoothing_sigma")),
+                algorithmId = CIRCULAR_SSM_ID,
+            )
+    }
+
+    val algorithms: List<CircadianAlgorithmDefinition> = listOf(csf, circularSsm, kalman, adaptiveKalman)
     val defaultAlgorithm: CircadianAlgorithmDefinition = csf
 
     fun algorithm(id: String): CircadianAlgorithmDefinition =
