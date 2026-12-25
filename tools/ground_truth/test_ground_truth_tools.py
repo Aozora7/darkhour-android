@@ -211,11 +211,58 @@ def test_renderers_and_cli_smoke(tmp_path: Path) -> None:
     assert "initial anchor" in html_text
     assert "Test Model" in html_text
     assert "1.0.0" in html_text
+    assert "id=\"tauChart\"" in html_text
+    assert "id=\"periodogramChart\"" in html_text
+    assert "\"periodogram\":" in html_text
     assert "</script>" in html_text
 
     # CLI validation exit code 0
     assert gt_tool.main(["validate", str(comp_path)]) == 0
     assert gt_tool.main(["info", str(export_path)]) == 0
+
+
+def test_compute_periodogram_recovers_free_running_peak_and_renders_in_html(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta, timezone
+    from render_html import compute_periodogram
+
+    base = datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc)
+    sleeps = []
+    for day in range(30):
+        start = base + timedelta(hours=day * 24.8)
+        end = start + timedelta(hours=8)
+        sleeps.append(
+            {
+                "startTime": start.isoformat().replace("+00:00", "Z"),
+                "endTime": end.isoformat().replace("+00:00", "Z"),
+                "startZoneOffset": "Z",
+                "endZoneOffset": "Z",
+                "stages": [],
+                "metadata": {"id": f"n24-{day}", "dataOrigin": {"packageName": "one.aozora.darkhour"}},
+            }
+        )
+    export_path = tmp_path / "n24.json"
+    export_path.write_text(
+        json.dumps(
+            {
+                "format": "one.aozora.darkhour.health-connect.sleep",
+                "schemaVersion": 1,
+                "zoneId": "UTC",
+                "sleep": sleeps,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    export = load_sleep_export(export_path)
+    pg = compute_periodogram(export)
+    assert pg is not None
+    assert abs(pg["peakPeriod"] - 24.8) < 0.08
+    assert pg["peakPower"] > pg["significanceThreshold"]
+
+    html_out = render_html_viewer(export, tmp_path / "n24.html")
+    html_text = html_out.read_text(encoding="utf-8")
+    assert "\"periodogram\":{" in html_text
+    assert "\"peakPeriod\":" in html_text
 
 
 def test_validator_flags_generic_model_and_sawtooth_kinks(tmp_path: Path) -> None:
