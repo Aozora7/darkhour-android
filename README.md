@@ -11,8 +11,8 @@ circadian timing, and schedule alignment from Health Connect data. It is an Andr
 <div align="center">
   <img src="images/actogram-screen.webp" width="200">
   <img src="images/actogram-options.webp" width="200">
-  <img src="images/stats-screen.webp" width="200">
-  <img src="images/schedule-add-entry.webp" width="200">
+  <img src="images/stats-circadian.webp" width="200">
+  <img src="images/stats-sleep.webp" width="200">
 </div>
 
 ## Features
