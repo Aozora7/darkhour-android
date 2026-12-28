@@ -311,7 +311,7 @@ internal fun PrivacySettingsSection(
             ) {
                 Text("Open privacy policy")
             }
-            SettingsSupportingText("Updated July 15, 2026")
+            SettingsSupportingText("Updated December 28, 2026")
         }
     }
 }
