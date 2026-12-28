@@ -11,8 +11,11 @@ import one.aozora.darkhour.ui.DemoData
 import one.aozora.darkhour.ui.actogram.ActogramColorMode
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
+import one.aozora.darkhour.data.settings.AppSettingsStore
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.ImageExportSettings
+import one.aozora.darkhour.ui.settings.ImageExportWidth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -203,6 +206,62 @@ class ImageExportRendererInstrumentedTest {
         assertNotNull(bitmap)
         try {
             assertEquals(result.widthPx, bitmap.width)
+            assertEquals(result.heightPx, bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun rendersNarrowWidthWithStatsAndPersistsImageExportSettings() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = AppSettingsStore(context)
+        val original = store.read()
+        try {
+            val updated = original.copy(
+                imageExport = ImageExportSettings(
+                    rowHeightDp = 12f,
+                    width = ImageExportWidth.NARROW,
+                    includeStats = true,
+                    includeForecast = false,
+                    includeSchedule = true,
+                    doublePlot = true,
+                ),
+            )
+            store.write(updated)
+            assertEquals(updated.imageExport, store.read().imageExport)
+        } finally {
+            store.write(original)
+        }
+
+        val endDate = DemoData.records.maxOf { it.dateOfSleep }.plusDays(1)
+        val request = ImageExportRequest(
+            range = SleepExportRange(endDate.minusDays(29), endDate, zoneId),
+            includeStats = true,
+            includeForecast = false,
+            includeSchedule = false,
+            darkTheme = true,
+            appVersionLabel = "Dark Hour 1.5.1",
+            use24HourTime = true,
+            settings = AppSettings(),
+            displayOptions = ActogramDisplayOptions(),
+            scheduleEntries = emptyList(),
+            widthDp = ImageExportWidth.NARROW.widthDp,
+            rowHeightDp = 12f,
+            doublePlot = true,
+        )
+        val content = buildImageExportContent(DemoData.records, DemoData.records, request)
+        val out = ByteArrayOutputStream()
+        val result = renderImageExportPng(
+            content = content,
+            output = out,
+            destination = ImageExportDestination.SAVE_FILE,
+        )
+        assertEquals(1200, result.widthPx)
+        val bitmap = BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size())
+        assertNotNull(bitmap)
+        try {
+            assertEquals(1200, bitmap.width)
             assertEquals(result.heightPx, bitmap.height)
         } finally {
             bitmap.recycle()

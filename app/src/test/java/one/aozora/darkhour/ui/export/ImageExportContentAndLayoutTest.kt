@@ -9,6 +9,7 @@ import one.aozora.darkhour.ui.actogram.ActogramOrder
 import one.aozora.darkhour.ui.actogram.doublePlotNextDataRowOrNull
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.ImageExportWidth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -277,6 +278,86 @@ class ImageExportContentAndLayoutTest {
             ),
         )
         assertTrue(content.displayedRows.none { it is ActogramDisplayRow.Gap })
+    }
+
+    @Test
+    fun supportsDedicatedExportRowHeightWidthAndDoublePlotIndependentOfActogramOptions() {
+        val narrowRequest = demoRequest(
+            includeStats = true,
+            displayOptions = ActogramDisplayOptions(rowHeightDp = 34f, doublePlot = false),
+        ).copy(
+            widthDp = ImageExportWidth.NARROW.widthDp,
+            rowHeightDp = 10f,
+            doublePlot = true,
+        )
+        val narrowContent = buildImageExportContent(DemoData.records, DemoData.records, narrowRequest)
+        assertEquals(10f, narrowContent.displayOptions.rowHeightDp, 0.01f)
+        assertTrue(narrowContent.displayOptions.doublePlot)
+
+        val narrowLayout = computeImageExportLayout(narrowContent)
+        assertEquals(1200, narrowLayout.widthPx)
+        assertEquals(10f, narrowLayout.effectiveRowHeightDp, 0.01f)
+        val narrowStats = narrowLayout.statsLayout!!
+        // Narrow (600dp) arranges the 6 metric cards in 3 columns x 2 rows
+        assertEquals(narrowStats.metricRects[0].top, narrowStats.metricRects[2].top, 0.01f)
+        assertTrue(narrowStats.metricRects[3].top > narrowStats.metricRects[0].bottom)
+
+        val wideLayout = computeImageExportLayout(
+            buildImageExportContent(
+                DemoData.records,
+                DemoData.records,
+                narrowRequest.copy(widthDp = ImageExportWidth.WIDE.widthDp),
+            ),
+        )
+        assertEquals(2000, wideLayout.widthPx)
+        val wideStats = wideLayout.statsLayout!!
+        // Wide (1000dp) arranges all 6 metric cards on one single row
+        assertEquals(wideStats.metricRects[0].top, wideStats.metricRects[5].top, 0.01f)
+    }
+
+    @Test
+    fun samplesPreviewRowsWithMiddleGapDividerAndPreservesForecastEdgeRows() {
+        val content = buildImageExportContent(
+            displayRecords = DemoData.records,
+            analysisRecords = DemoData.records,
+            request = demoRequest(
+                includeForecast = true,
+                settings = AppSettings(forecastDays = 3),
+                displayOptions = ActogramDisplayOptions(order = ActogramOrder.NEWEST_FIRST),
+            ),
+        )
+        assertTrue(content.displayedRows.size > 15)
+        val preview = buildPreviewExportContent(content)
+        assertTrue(preview.displayedRows.size < content.displayedRows.size)
+        val gaps = preview.displayedRows.filterIsInstance<ActogramDisplayRow.Gap>()
+        assertEquals(1, gaps.size)
+        assertTrue(gaps.single().omittedRowCount > 0)
+        // Top rows still retain forecast overlays
+        val topData = preview.displayedRows.first() as ActogramDisplayRow.Data
+        assertTrue(topData.row.overlays.any { !it.isGap && it.isForecast })
+    }
+
+    @Test
+    fun selectPreviewSourceRecordsMarksOlderRangesAsEstimated() {
+        val loaded = DemoData.records.takeLast(15)
+        val oldestLoaded = loaded.minOf { it.startTime.atZone(zoneId).toLocalDate() }
+        val newestLoaded = loaded.maxOf { it.endTime.atZone(zoneId).toLocalDate() }
+
+        val inRangeSelection = selectPreviewSourceRecords(
+            loadedRecords = loaded,
+            allLoadedRecords = null,
+            request = demoRequest(startDate = oldestLoaded, endDate = newestLoaded),
+        )
+        assertFalse(inRangeSelection.isEstimatedRange)
+        assertTrue(inRangeSelection.records.isNotEmpty())
+
+        val olderSelection = selectPreviewSourceRecords(
+            loadedRecords = loaded,
+            allLoadedRecords = null,
+            request = demoRequest(startDate = LocalDate.ofEpochDay(0), endDate = newestLoaded),
+        )
+        assertTrue(olderSelection.isEstimatedRange)
+        assertTrue(olderSelection.records.isNotEmpty())
     }
 
     private fun sleepRecordOn(date: LocalDate, id: Long): SleepRecord {

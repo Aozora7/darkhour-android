@@ -38,6 +38,7 @@ import one.aozora.darkhour.ui.HealthConnectState
 import one.aozora.darkhour.ui.LocalActogramDisplay
 import one.aozora.darkhour.ui.LocalAppSettings
 import one.aozora.darkhour.ui.LocalScheduleState
+import one.aozora.darkhour.ui.LocalSleepAnalysis
 import one.aozora.darkhour.ui.export.ImageExportDestination
 import one.aozora.darkhour.ui.export.ImageExportRequest
 import one.aozora.darkhour.ui.theme.DarkHourTheme
@@ -54,9 +55,10 @@ internal fun ImportExportSettingsSection(
     var showImageExportDialog by remember { mutableStateOf(false) }
     var showSupportedFormats by remember { mutableStateOf(false) }
     val supportedFormats = remember { SleepFileDecoderRegistry().supportedFormats }
-    val settings = LocalAppSettings.current.settings
+    val (settings, onSettingsChange) = LocalAppSettings.current
     val displayOptions = LocalActogramDisplay.current.options
     val scheduleEntries = LocalScheduleState.current.entries
+    val loadedRecords = LocalSleepAnalysis.current.records
     val isDarkTheme = DarkHourTheme.colors.isDark
     val context = LocalContext.current
     var exportStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
@@ -64,9 +66,18 @@ internal fun ImportExportSettingsSection(
     var selectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
     var imageStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
     var imageEndDate by remember { mutableStateOf(LocalDate.now()) }
-    var imageIncludeStats by remember { mutableStateOf(false) }
-    var imageIncludeForecast by remember { mutableStateOf(settings.forecastDays > 0) }
-    var imageIncludeSchedule by remember { mutableStateOf(displayOptions.showSchedule) }
+    var imageRowHeightDp by remember { mutableStateOf(settings.imageExport.rowHeightDp) }
+    var imageWidth by remember { mutableStateOf(settings.imageExport.width) }
+    var imageIncludeStats by remember { mutableStateOf(settings.imageExport.includeStats) }
+    var imageIncludeForecast by remember {
+        mutableStateOf(settings.imageExport.includeForecast ?: (settings.forecastDays > 0))
+    }
+    var imageIncludeSchedule by remember {
+        mutableStateOf(settings.imageExport.includeSchedule ?: displayOptions.showSchedule)
+    }
+    var imageDoublePlot by remember {
+        mutableStateOf(settings.imageExport.doublePlot ?: displayOptions.doublePlot)
+    }
     val providerAvailable = healthConnect.access.providerAvailable
     val operationIdle = healthConnect.fileOperation == HealthConnectFileOperation.IDLE
 
@@ -182,9 +193,13 @@ internal fun ImportExportSettingsSection(
                     }
                     imageStartDate = days?.let { today.minusDays(it.toLong() - 1) } ?: LocalDate.ofEpochDay(0)
                     imageEndDate = today
-                    imageIncludeStats = false
-                    imageIncludeForecast = settings.forecastDays > 0
-                    imageIncludeSchedule = displayOptions.showSchedule
+                    val saved = settings.imageExport
+                    imageRowHeightDp = saved.rowHeightDp
+                    imageWidth = saved.width
+                    imageIncludeStats = saved.includeStats
+                    imageIncludeForecast = saved.includeForecast ?: (settings.forecastDays > 0)
+                    imageIncludeSchedule = saved.includeSchedule ?: displayOptions.showSchedule
+                    imageDoublePlot = saved.doublePlot ?: displayOptions.doublePlot
                     showImageExportDialog = true
                 },
                 enabled = providerAvailable && operationIdle,
@@ -234,43 +249,100 @@ internal fun ImportExportSettingsSection(
     }
 
     if (showImageExportDialog) {
+        fun persistImageExportSettings(
+            rowHeightDp: Float = imageRowHeightDp,
+            width: ImageExportWidth = imageWidth,
+            includeStats: Boolean = imageIncludeStats,
+            includeForecast: Boolean? = settings.imageExport.includeForecast,
+            includeSchedule: Boolean? = settings.imageExport.includeSchedule,
+            doublePlot: Boolean? = settings.imageExport.doublePlot,
+        ) {
+            onSettingsChange(
+                settings.copy(
+                    imageExport = ImageExportSettings(
+                        rowHeightDp = rowHeightDp,
+                        width = width,
+                        includeStats = includeStats,
+                        includeForecast = includeForecast,
+                        includeSchedule = includeSchedule,
+                        doublePlot = doublePlot,
+                    ),
+                ),
+            )
+        }
+
+        val appName = remember(context) { context.getString(R.string.app_name) }
+        val use24HourTime = DateFormat.is24HourFormat(context)
+        val currentImageRequest = ImageExportRequest(
+            range = SleepExportRange(
+                startDate = imageStartDate,
+                endDate = imageEndDate,
+                zoneId = ZoneId.systemDefault(),
+            ),
+            includeStats = imageIncludeStats,
+            includeForecast = imageIncludeForecast,
+            includeSchedule = imageIncludeSchedule,
+            darkTheme = isDarkTheme,
+            appVersionLabel = "$appName ${BuildConfig.VERSION_NAME}",
+            use24HourTime = use24HourTime,
+            settings = settings,
+            displayOptions = displayOptions,
+            scheduleEntries = scheduleEntries,
+            widthDp = imageWidth.widthDp,
+            rowHeightDp = imageRowHeightDp,
+            doublePlot = imageDoublePlot,
+        )
+
         fun submitImageExport(destination: ImageExportDestination) {
             showImageExportDialog = false
-            val appName = context.getString(R.string.app_name)
-            val request = ImageExportRequest(
-                range = SleepExportRange(
-                    startDate = imageStartDate,
-                    endDate = imageEndDate,
-                    zoneId = ZoneId.systemDefault(),
-                ),
-                includeStats = imageIncludeStats,
+            persistImageExportSettings(
                 includeForecast = imageIncludeForecast,
                 includeSchedule = imageIncludeSchedule,
-                darkTheme = isDarkTheme,
-                appVersionLabel = "$appName ${BuildConfig.VERSION_NAME}",
-                use24HourTime = DateFormat.is24HourFormat(context),
-                settings = settings,
-                displayOptions = displayOptions,
-                scheduleEntries = scheduleEntries,
+                doublePlot = imageDoublePlot,
             )
-            healthConnect.onExportImage(request, destination)
+            healthConnect.onExportImage(currentImageRequest, destination)
         }
 
         ImageExportDialog(
             startDate = imageStartDate,
             endDate = imageEndDate,
             customDays = customDays,
+            rowHeightDp = imageRowHeightDp,
+            width = imageWidth,
             includeStats = imageIncludeStats,
             includeForecast = imageIncludeForecast,
             includeSchedule = imageIncludeSchedule,
+            doublePlot = imageDoublePlot,
             configuredForecastDays = settings.forecastDays,
+            loadedRecords = loadedRecords,
+            allLoadedRecords = healthConnect.statsAllRecords,
+            previewRequest = currentImageRequest,
             onRangeChange = { start, end ->
                 imageStartDate = start
                 imageEndDate = end
             },
-            onIncludeStatsChange = { imageIncludeStats = it },
-            onIncludeForecastChange = { imageIncludeForecast = it },
-            onIncludeScheduleChange = { imageIncludeSchedule = it },
+            onRowHeightChange = { imageRowHeightDp = it },
+            onRowHeightChangeFinished = { persistImageExportSettings(rowHeightDp = imageRowHeightDp) },
+            onWidthChange = {
+                imageWidth = it
+                persistImageExportSettings(width = it)
+            },
+            onIncludeStatsChange = {
+                imageIncludeStats = it
+                persistImageExportSettings(includeStats = it)
+            },
+            onIncludeForecastChange = {
+                imageIncludeForecast = it
+                persistImageExportSettings(includeForecast = it)
+            },
+            onIncludeScheduleChange = {
+                imageIncludeSchedule = it
+                persistImageExportSettings(includeSchedule = it)
+            },
+            onDoublePlotChange = {
+                imageDoublePlot = it
+                persistImageExportSettings(doublePlot = it)
+            },
             onDismiss = { showImageExportDialog = false },
             onSave = { submitImageExport(ImageExportDestination.SAVE_FILE) },
             onShare = { submitImageExport(ImageExportDestination.SHARE) },

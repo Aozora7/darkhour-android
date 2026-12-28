@@ -609,8 +609,12 @@ class DarkHourAppTest {
         composeRule.onNodeWithTag("destination_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_image").performScrollTo().performClick()
+        composeRule.onNodeWithTag("image_export_fullscreen_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("image_export_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("image_export_width_wide").performClick()
         composeRule.onNodeWithTag("image_export_include_stats").performClick()
         composeRule.onNodeWithTag("image_export_include_forecast").performClick()
+        composeRule.onNodeWithTag("image_export_double_plot").performClick()
         composeRule.onNodeWithTag("save_image_export").performClick()
 
         composeRule.runOnIdle {
@@ -618,14 +622,21 @@ class DarkHourAppTest {
             assertTrue(lastRequest?.includeStats == true)
             assertTrue(lastRequest?.includeForecast == false)
             assertTrue(lastRequest?.includeSchedule == true)
+            assertTrue(lastRequest?.doublePlot == true)
+            assertEquals(1000f, lastRequest?.widthDp)
         }
 
+        // Reopening the dialog remembers persisted export preferences
         composeRule.onNodeWithTag("export_image").performScrollTo().performClick()
+        composeRule.onNodeWithTag("image_export_preview").assertIsDisplayed()
         composeRule.onNodeWithTag("share_image_export").performClick()
 
         composeRule.runOnIdle {
             assertEquals(ImageExportDestination.SHARE, lastDestination)
-            assertTrue(lastRequest?.includeStats == false)
+            assertTrue(lastRequest?.includeStats == true)
+            assertTrue(lastRequest?.includeForecast == false)
+            assertTrue(lastRequest?.doublePlot == true)
+            assertEquals(1000f, lastRequest?.widthDp)
         }
     }
 
