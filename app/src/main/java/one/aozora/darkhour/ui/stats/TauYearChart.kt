@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import one.aozora.darkhour.core.circadian.GAP_THRESHOLD_DAYS
 import one.aozora.darkhour.ui.theme.DarkHourDarkColors
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -149,25 +150,27 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauYearContent
 
     nonEmptySeries.forEach { yearly ->
         val color = yearGradientColor(yearly.year, minYear, maxYear, palette.tauYearStops)
-        seriesPath.reset()
-        yearly.points.forEachIndexed { pointIndex, point ->
-            val px = x(point.dayOfYear)
-            val py = y(point.tauHours)
-            if (pointIndex == 0) {
-                seriesPath.moveTo(px, py)
+        splitTauYearSegments(yearly.points).forEach { segment ->
+            if (segment.size == 1) {
+                val only = segment.first()
+                drawCircle(color, radius = 2.5.dp.toPx(), center = Offset(x(only.dayOfYear), y(only.tauHours)))
             } else {
-                seriesPath.lineTo(px, py)
+                seriesPath.reset()
+                segment.forEachIndexed { pointIndex, point ->
+                    val px = x(point.dayOfYear)
+                    val py = y(point.tauHours)
+                    if (pointIndex == 0) {
+                        seriesPath.moveTo(px, py)
+                    } else {
+                        seriesPath.lineTo(px, py)
+                    }
+                }
+                drawPath(
+                    path = seriesPath,
+                    color = color,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                )
             }
-        }
-        if (yearly.points.size == 1) {
-            val only = yearly.points.first()
-            drawCircle(color, radius = 2.5.dp.toPx(), center = Offset(x(only.dayOfYear), y(only.tauHours)))
-        } else {
-            drawPath(
-                path = seriesPath,
-                color = color,
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-            )
         }
     }
 
@@ -234,6 +237,7 @@ private fun interpolatedTauPoint(
     val upper = sorted[upperIndex]
     if (upper.dayOfYear == dayOfYear || upperIndex == 0) return upper
     val lower = sorted[upperIndex - 1]
+    if (upper.dayOfYear - lower.dayOfYear > TAU_SERIES_GAP_BREAK_DAYS) return null
     val fraction = (dayOfYear - lower.dayOfYear).toDouble() /
         (upper.dayOfYear - lower.dayOfYear).toDouble()
     return YearlyTauPoint(
@@ -241,6 +245,30 @@ private fun interpolatedTauPoint(
         tauHours = lower.tauHours + (upper.tauHours - lower.tauHours) * fraction,
         confidence = lower.confidence + (upper.confidence - lower.confidence) * fraction,
     )
+}
+
+internal const val TAU_SERIES_GAP_BREAK_DAYS = GAP_THRESHOLD_DAYS
+
+internal fun splitTauYearSegments(
+    points: List<YearlyTauPoint>,
+    maxGapDays: Int = TAU_SERIES_GAP_BREAK_DAYS,
+): List<List<YearlyTauPoint>> {
+    if (points.isEmpty()) return emptyList()
+    val sorted = points.sortedBy { it.dayOfYear }
+    val segments = mutableListOf<MutableList<YearlyTauPoint>>()
+    var current = mutableListOf(sorted.first())
+    for (i in 1 until sorted.size) {
+        val prev = sorted[i - 1]
+        val next = sorted[i]
+        if (next.dayOfYear - prev.dayOfYear > maxGapDays) {
+            segments += current
+            current = mutableListOf(next)
+        } else {
+            current += next
+        }
+    }
+    segments += current
+    return segments
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauValueTooltip(

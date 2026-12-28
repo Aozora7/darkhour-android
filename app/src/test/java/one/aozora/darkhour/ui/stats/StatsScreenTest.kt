@@ -59,6 +59,70 @@ class StatsScreenTest {
     }
 
     @Test
+    fun calculatesStatsMetricsExcludingUntrackedMultiDayGaps() {
+        val metrics = calculateStatsMetrics(
+            records = listOf(
+                record(
+                    start = "2026-01-01T22:00:00Z",
+                    end = "2026-01-02T06:00:00Z",
+                    durationHours = 8.0,
+                    minutesAsleep = 480,
+                ),
+                record(
+                    start = "2026-01-02T22:00:00Z",
+                    end = "2026-01-03T06:00:00Z",
+                    durationHours = 8.0,
+                    minutesAsleep = 480,
+                ),
+                // 3-month untracked gap
+                record(
+                    start = "2026-04-01T22:00:00Z",
+                    end = "2026-04-02T06:00:00Z",
+                    durationHours = 8.0,
+                    minutesAsleep = 480,
+                ),
+                record(
+                    start = "2026-04-02T22:00:00Z",
+                    end = "2026-04-03T06:00:00Z",
+                    durationHours = 8.0,
+                    minutesAsleep = 480,
+                ),
+            ),
+            dailyDriftHours = 0.5,
+        )
+
+        assertEquals(4, metrics.daySpan)
+        assertEquals(8.0, metrics.sleepHoursPerDay!!, 0.0001)
+        assertEquals(8.0, metrics.timeInBedHoursPerDay!!, 0.0001)
+        assertEquals(100, metrics.efficiencyPercent)
+    }
+
+    @Test
+    fun splitsYearlyTauSeriesAndSuppressesTooltipsAcrossIntraYearGaps() {
+        val points = listOf(
+            YearlyTauPoint(dayOfYear = 10, tauHours = 24.2, confidence = 0.9),
+            YearlyTauPoint(dayOfYear = 11, tauHours = 24.3, confidence = 0.9),
+            YearlyTauPoint(dayOfYear = 20, tauHours = 24.4, confidence = 0.8),
+            // 60-day gap (> GAP_THRESHOLD_DAYS)
+            YearlyTauPoint(dayOfYear = 80, tauHours = 24.8, confidence = 0.9),
+            // 20-day gap (> GAP_THRESHOLD_DAYS) after isolated point
+            YearlyTauPoint(dayOfYear = 100, tauHours = 24.9, confidence = 0.7),
+            YearlyTauPoint(dayOfYear = 101, tauHours = 25.0, confidence = 0.8),
+        )
+        val segments = splitTauYearSegments(points)
+        assertEquals(3, segments.size)
+        assertEquals(listOf(10, 11, 20), segments[0].map(YearlyTauPoint::dayOfYear))
+        assertEquals(listOf(80), segments[1].map(YearlyTauPoint::dayOfYear))
+        assertEquals(listOf(100, 101), segments[2].map(YearlyTauPoint::dayOfYear))
+
+        val series = listOf(YearlyTauSeries(year = 2026, points = points))
+        assertEquals(1, tauTooltipValues(series, dayOfYear = 15).size)
+        assertTrue(tauTooltipValues(series, dayOfYear = 50).isEmpty())
+        assertEquals(1, tauTooltipValues(series, dayOfYear = 80).size)
+        assertTrue(tauTooltipValues(series, dayOfYear = 90).isEmpty())
+    }
+
+    @Test
     fun statsScopeSummaryShowsRangeCountsAndNapFilter() {
         assertEquals(
             "Health Connect · Last 90 days · 123 records · 92 main sleeps · naps included",

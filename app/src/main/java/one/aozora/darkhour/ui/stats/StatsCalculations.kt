@@ -5,7 +5,6 @@ import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
@@ -207,10 +206,7 @@ internal fun calculateStatsMetrics(
         )
     }
 
-    val firstStart = records.minOf { it.startTime }
-    val lastEnd = records.maxOf { it.endTime }
-    val daySpan = (Duration.between(firstStart, lastEnd).toMillis() / MILLIS_PER_DAY)
-        .roundToInt() + 1
+    val daySpan = trackedCalendarDaysByEndDate(records).size.coerceAtLeast(1)
     val totalTimeInBedHours = records.sumOf { it.durationHours }
     val totalMinutesAsleep = records.sumOf { it.minutesAsleep }
     val totalTimeInBedMinutes = totalTimeInBedHours * 60.0
@@ -226,7 +222,6 @@ internal fun calculateStatsMetrics(
     )
 }
 
-private const val MILLIS_PER_DAY = 86_400_000.0
 private const val DEFAULT_SELECTED_TAU_YEAR_COUNT = 4
 private const val MIN_UNTRACKED_GAP_DAYS = 3
 
