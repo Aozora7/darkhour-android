@@ -77,6 +77,7 @@ class AppSettingsStore(context: Context) {
                 ),
             )
             putString(IMAGE_EXPORT_WIDTH_KEY, settings.imageExport.width.name)
+            putString(IMAGE_EXPORT_RANGE_PRESET_KEY, settings.imageExport.rangePreset.name)
             putBoolean(IMAGE_EXPORT_INCLUDE_STATS_KEY, settings.imageExport.includeStats)
             settings.imageExport.includeForecast?.let {
                 putBoolean(IMAGE_EXPORT_INCLUDE_FORECAST_KEY, it)
@@ -151,6 +152,7 @@ private const val DAY_HIGHLIGHT_MODE_KEY = "actogram_day_highlight_mode"
 private const val DAY_HIGHLIGHT_CUSTOM_COLORS_KEY = "actogram_day_highlight_custom_colors"
 private const val IMAGE_EXPORT_ROW_HEIGHT_DP_KEY = "image_export_row_height_dp"
 private const val IMAGE_EXPORT_WIDTH_KEY = "image_export_width"
+private const val IMAGE_EXPORT_RANGE_PRESET_KEY = "image_export_range_preset"
 private const val IMAGE_EXPORT_INCLUDE_STATS_KEY = "image_export_include_stats"
 private const val IMAGE_EXPORT_INCLUDE_FORECAST_KEY = "image_export_include_forecast"
 private const val IMAGE_EXPORT_INCLUDE_SCHEDULE_KEY = "image_export_include_schedule"
@@ -215,6 +217,7 @@ private fun SharedPreferences.readAppSettings(): AppSettings {
                 defaults.imageExport.rowHeightDp,
             ).coerceIn(MIN_IMAGE_EXPORT_ROW_HEIGHT_DP, MAX_IMAGE_EXPORT_ROW_HEIGHT_DP),
             width = getEnum(IMAGE_EXPORT_WIDTH_KEY, defaults.imageExport.width),
+            rangePreset = getEnum(IMAGE_EXPORT_RANGE_PRESET_KEY, defaults.imageExport.rangePreset),
             includeStats = getBoolean(
                 IMAGE_EXPORT_INCLUDE_STATS_KEY,
                 defaults.imageExport.includeStats,

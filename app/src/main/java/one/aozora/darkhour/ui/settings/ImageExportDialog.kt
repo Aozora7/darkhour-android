@@ -60,11 +60,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -391,51 +394,66 @@ private fun ImageExportControlsPanel(
         }
 
         // Quick date range presets
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val selectedPreset = resolveMatchingImageExportPreset(
+            startDate = startDate,
+            endDate = endDate,
+            today = today,
+            customDays = customDays,
+        )
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             CompactPresetButton(
                 label = "30 days",
+                selected = selectedPreset == ImageExportRangePreset.DAYS_30,
                 testTag = "image_export_preset_30d",
                 onClick = {
-                    val today = LocalDate.now(ZoneId.systemDefault())
-                    onRangeChange(today.minusDays(29), today)
+                    val now = LocalDate.now(ZoneId.systemDefault())
+                    onRangeChange(ImageExportRangePreset.DAYS_30.resolveStartDate(now, customDays), now)
                 },
             )
             if (customDays !in setOf(30, 180, 365)) {
                 CompactPresetButton(
                     label = "$customDays days",
+                    selected = selectedPreset == ImageExportRangePreset.CUSTOM_APP_RANGE,
                     testTag = "image_export_preset_custom",
                     onClick = {
-                        val today = LocalDate.now(ZoneId.systemDefault())
-                        onRangeChange(today.minusDays(customDays.coerceAtLeast(1).toLong() - 1), today)
+                        val now = LocalDate.now(ZoneId.systemDefault())
+                        onRangeChange(
+                            ImageExportRangePreset.CUSTOM_APP_RANGE.resolveStartDate(now, customDays),
+                            now,
+                        )
                     },
                 )
             }
             CompactPresetButton(
                 label = "180 days",
+                selected = selectedPreset == ImageExportRangePreset.DAYS_180,
                 testTag = "image_export_preset_180d",
                 onClick = {
-                    val today = LocalDate.now(ZoneId.systemDefault())
-                    onRangeChange(today.minusDays(179), today)
+                    val now = LocalDate.now(ZoneId.systemDefault())
+                    onRangeChange(ImageExportRangePreset.DAYS_180.resolveStartDate(now, customDays), now)
                 },
             )
             CompactPresetButton(
                 label = "1 year",
+                selected = selectedPreset == ImageExportRangePreset.ONE_YEAR,
                 testTag = "image_export_preset_1y",
                 onClick = {
-                    val today = LocalDate.now(ZoneId.systemDefault())
-                    onRangeChange(today.minusYears(1).plusDays(1), today)
+                    val now = LocalDate.now(ZoneId.systemDefault())
+                    onRangeChange(ImageExportRangePreset.ONE_YEAR.resolveStartDate(now, customDays), now)
                 },
             )
             CompactPresetButton(
                 label = "All available",
+                selected = selectedPreset == ImageExportRangePreset.ALL_AVAILABLE,
                 testTag = "image_export_preset_all",
                 onClick = {
-                    val today = LocalDate.now(ZoneId.systemDefault())
-                    onRangeChange(LocalDate.ofEpochDay(0), today)
+                    val now = LocalDate.now(ZoneId.systemDefault())
+                    onRangeChange(ImageExportRangePreset.ALL_AVAILABLE.resolveStartDate(now, customDays), now)
                 },
             )
         }
@@ -776,16 +794,45 @@ private fun CompactDateField(
 @Composable
 private fun CompactPresetButton(
     label: String,
+    selected: Boolean,
     testTag: String,
     onClick: () -> Unit,
 ) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            },
+        ),
         modifier = Modifier
-            .height(34.dp)
-            .testTag(testTag),
+            .height(32.dp)
+            .testTag(testTag)
+            .semantics { this.selected = selected }
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+        }
     }
 }

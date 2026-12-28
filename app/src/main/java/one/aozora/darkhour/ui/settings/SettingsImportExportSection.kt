@@ -64,8 +64,13 @@ internal fun ImportExportSettingsSection(
     var exportStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
     var exportEndDate by remember { mutableStateOf(LocalDate.now()) }
     var selectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var imageStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
+    var imageStartDate by remember {
+        mutableStateOf(
+            settings.imageExport.rangePreset.resolveStartDate(LocalDate.now(), customDays),
+        )
+    }
     var imageEndDate by remember { mutableStateOf(LocalDate.now()) }
+    var imageRangePreset by remember { mutableStateOf(settings.imageExport.rangePreset) }
     var imageRowHeightDp by remember { mutableStateOf(settings.imageExport.rowHeightDp) }
     var imageWidth by remember { mutableStateOf(settings.imageExport.width) }
     var imageIncludeStats by remember { mutableStateOf(settings.imageExport.includeStats) }
@@ -186,14 +191,10 @@ internal fun ImportExportSettingsSection(
             OutlinedButton(
                 onClick = {
                     val today = LocalDate.now(ZoneId.systemDefault())
-                    val days = when (val range = healthConnect.dataRange) {
-                        HealthDataRange.DefaultPeriod -> 30
-                        is HealthDataRange.Custom -> range.days
-                        HealthDataRange.EntireHistory -> null
-                    }
-                    imageStartDate = days?.let { today.minusDays(it.toLong() - 1) } ?: LocalDate.ofEpochDay(0)
-                    imageEndDate = today
                     val saved = settings.imageExport
+                    imageRangePreset = saved.rangePreset
+                    imageStartDate = saved.rangePreset.resolveStartDate(today, customDays)
+                    imageEndDate = today
                     imageRowHeightDp = saved.rowHeightDp
                     imageWidth = saved.width
                     imageIncludeStats = saved.includeStats
@@ -252,6 +253,7 @@ internal fun ImportExportSettingsSection(
         fun persistImageExportSettings(
             rowHeightDp: Float = imageRowHeightDp,
             width: ImageExportWidth = imageWidth,
+            rangePreset: ImageExportRangePreset = imageRangePreset,
             includeStats: Boolean = imageIncludeStats,
             includeForecast: Boolean? = settings.imageExport.includeForecast,
             includeSchedule: Boolean? = settings.imageExport.includeSchedule,
@@ -262,6 +264,7 @@ internal fun ImportExportSettingsSection(
                     imageExport = ImageExportSettings(
                         rowHeightDp = rowHeightDp,
                         width = width,
+                        rangePreset = rangePreset,
                         includeStats = includeStats,
                         includeForecast = includeForecast,
                         includeSchedule = includeSchedule,
@@ -327,6 +330,12 @@ internal fun ImportExportSettingsSection(
             onRangeChange = { start, end ->
                 imageStartDate = start
                 imageEndDate = end
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val matched = resolveMatchingImageExportPreset(start, end, today, customDays)
+                if (matched != null) {
+                    imageRangePreset = matched
+                    persistImageExportSettings(rangePreset = matched)
+                }
             },
             onRowHeightChange = { imageRowHeightDp = it },
             onRowHeightChangeFinished = { persistImageExportSettings(rowHeightDp = imageRowHeightDp) },

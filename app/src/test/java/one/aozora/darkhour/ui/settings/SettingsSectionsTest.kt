@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class SettingsSectionsTest {
     @Test
@@ -130,6 +131,39 @@ class SettingsSectionsTest {
             "Import requires past data access missing in the current Health Connect provider. " +
                 "A Google Play system update may enable it.",
             fileImportUnsupportedMessage(Build.VERSION_CODES.UPSIDE_DOWN_CAKE),
+        )
+    }
+
+    @Test
+    fun imageExportRangePresetDefaultsTo180DaysAndMatchesSelectedDates() {
+        assertEquals(ImageExportRangePreset.DAYS_180, ImageExportSettings().rangePreset)
+        val today = LocalDate.of(2026, 12, 28)
+
+        assertEquals(
+            ImageExportRangePreset.DAYS_30,
+            resolveMatchingImageExportPreset(today.minusDays(29), today, today, customDays = 90),
+        )
+        assertEquals(
+            ImageExportRangePreset.CUSTOM_APP_RANGE,
+            resolveMatchingImageExportPreset(today.minusDays(89), today, today, customDays = 90),
+        )
+        assertEquals(
+            ImageExportRangePreset.DAYS_180,
+            resolveMatchingImageExportPreset(today.minusDays(179), today, today, customDays = 90),
+        )
+        assertEquals(
+            ImageExportRangePreset.ONE_YEAR,
+            resolveMatchingImageExportPreset(today.minusYears(1).plusDays(1), today, today, customDays = 90),
+        )
+        assertEquals(
+            ImageExportRangePreset.ALL_AVAILABLE,
+            resolveMatchingImageExportPreset(LocalDate.ofEpochDay(0), today, today, customDays = 90),
+        )
+        assertNull(
+            resolveMatchingImageExportPreset(today.minusDays(45), today, today, customDays = 90),
+        )
+        assertNull(
+            resolveMatchingImageExportPreset(today.minusDays(179), today.minusDays(1), today, customDays = 90),
         )
     }
 }

@@ -14,6 +14,7 @@ import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
 import one.aozora.darkhour.data.settings.AppSettingsStore
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
+import one.aozora.darkhour.ui.settings.ImageExportRangePreset
 import one.aozora.darkhour.ui.settings.ImageExportSettings
 import one.aozora.darkhour.ui.settings.ImageExportWidth
 import org.junit.Assert.assertEquals
@@ -222,6 +223,7 @@ class ImageExportRendererInstrumentedTest {
                 imageExport = ImageExportSettings(
                     rowHeightDp = 12f,
                     width = ImageExportWidth.NARROW,
+                    rangePreset = ImageExportRangePreset.ONE_YEAR,
                     includeStats = true,
                     includeForecast = false,
                     includeSchedule = true,
