@@ -189,161 +189,204 @@ internal fun SleepDurationBarChart(
                     )
                 },
         ) {
-            if (!breakdown.hasData) {
-                drawCenteredMessage("Not enough data", labelColor, textPaint)
-                return@Canvas
+            drawSleepDurationBarsContent(
+                breakdown = breakdown,
+                axisMax = axisMax,
+                selectedIndex = selectedIndex,
+                gridColor = gridColor,
+                labelColor = labelColor,
+                activeLabelColor = activeLabelColor,
+                referenceColor = referenceColor,
+                mainFallbackColor = mainFallbackColor,
+                deepColor = deepColor,
+                remColor = remColor,
+                lightColor = lightColor,
+                napColor = napColor,
+                tooltipBackground = tooltipBackground,
+                tooltipBorder = tooltipBorder,
+                tooltipText = tooltipText,
+                textPaint = textPaint,
+                titlePaint = titlePaint,
+                dashedEffect = dashedEffect,
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawSleepDurationBarsContent(
+    breakdown: SleepDurationBreakdown,
+    axisMax: Double = sleepDurationBarAxisMax(breakdown.buckets),
+    selectedIndex: Int? = null,
+    gridColor: Color,
+    labelColor: Color,
+    activeLabelColor: Color = labelColor,
+    referenceColor: Color,
+    mainFallbackColor: Color,
+    deepColor: Color,
+    remColor: Color,
+    lightColor: Color,
+    napColor: Color,
+    tooltipBackground: Color = Color.Transparent,
+    tooltipBorder: Color = Color.Transparent,
+    tooltipText: Color = labelColor,
+    textPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG),
+    titlePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD },
+    dashedEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
+) {
+    val buckets = breakdown.buckets
+    if (!breakdown.hasData) {
+        drawCenteredMessage("Not enough data", labelColor, textPaint)
+        return
+    }
+
+    val left = 40.dp.toPx()
+    val right = size.width - 14.dp.toPx()
+    val top = 26.dp.toPx()
+    val bottom = size.height - 28.dp.toPx()
+    if (right <= left || bottom <= top) return
+
+    fun y(hours: Double): Float =
+        bottom - (hours.coerceIn(0.0, axisMax) / axisMax * (bottom - top)).toFloat()
+
+    // Horizontal gridlines & Y ticks
+    val gridSteps = 4
+    for (step in 0..gridSteps) {
+        val frac = step.toFloat() / gridSteps
+        val lineY = bottom - frac * (bottom - top)
+        drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
+        if (step == 0 || step == gridSteps / 2 || step == gridSteps) {
+            val value = axisMax * frac
+            textPaint.color = labelColor.toArgb()
+            textPaint.textSize = 10.dp.toPx()
+            textPaint.textAlign = Paint.Align.RIGHT
+            drawContext.canvas.nativeCanvas.drawText(
+                "%.0fh".format(value),
+                left - 8.dp.toPx(),
+                lineY + 3.5.dp.toPx(),
+                textPaint,
+            )
+        }
+    }
+
+    // Overall average reference line (behind bars)
+    if (breakdown.overallMeanHours in 0.0..axisMax) {
+        val meanY = y(breakdown.overallMeanHours)
+        drawLine(
+            color = referenceColor,
+            start = Offset(left, meanY),
+            end = Offset(right, meanY),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = dashedEffect,
+        )
+    }
+
+    // Bars
+    val slotWidth = (right - left) / buckets.size.coerceAtLeast(1)
+    val barWidth = (slotWidth * 0.58f).coerceIn(8.dp.toPx(), 34.dp.toPx())
+    val barCornerPx = 3.5.dp.toPx().coerceAtMost(barWidth / 2f)
+    val barRadius = CornerRadius(barCornerPx)
+    val showBarValueLabels = selectedIndex == null && slotWidth >= 22.dp.toPx()
+    val useFullShortLabels = slotWidth >= 24.dp.toPx()
+    val valueLabelTextSize = if (buckets.size > 8) 8.dp.toPx() else 9.dp.toPx()
+
+    buckets.forEachIndexed { index, bucket ->
+        val centerX = left + slotWidth * (index + 0.5f)
+        val isSelected = selectedIndex == index
+        val alpha = if (selectedIndex != null && !isSelected) 0.45f else 1f
+
+        if (bucket.hasData) {
+            val barLeft = centerX - barWidth / 2f
+            val totalTop = y(bucket.totalSleepHours)
+
+            // Build bottom-to-top stacked segments:
+            // Deep -> REM -> Light -> Naps (or Main -> Naps when unstaged)
+            val segments = if (breakdown.hasStages) {
+                buildList {
+                    if (bucket.deepHours > 0.01) add(bucket.deepHours to deepColor)
+                    if (bucket.remHours > 0.01) add(bucket.remHours to remColor)
+                    if (bucket.lightHours > 0.01) add(bucket.lightHours to lightColor)
+                    if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
+                }
+            } else {
+                buildList {
+                    if (bucket.mainSleepHours > 0.01) add(bucket.mainSleepHours to mainFallbackColor)
+                    if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
+                }
             }
 
-            val left = 40.dp.toPx()
-            val right = size.width - 14.dp.toPx()
-            val top = 26.dp.toPx()
-            val bottom = size.height - 28.dp.toPx()
-            if (right <= left || bottom <= top) return@Canvas
-
-            fun y(hours: Double): Float =
-                bottom - (hours.coerceIn(0.0, axisMax) / axisMax * (bottom - top)).toFloat()
-
-            // Horizontal gridlines & Y ticks
-            val gridSteps = 4
-            for (step in 0..gridSteps) {
-                val frac = step.toFloat() / gridSteps
-                val lineY = bottom - frac * (bottom - top)
-                drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
-                if (step == 0 || step == gridSteps / 2 || step == gridSteps) {
-                    val value = axisMax * frac
-                    textPaint.color = labelColor.toArgb()
-                    textPaint.textSize = 10.dp.toPx()
-                    textPaint.textAlign = Paint.Align.RIGHT
-                    drawContext.canvas.nativeCanvas.drawText(
-                        "%.0fh".format(value),
-                        left - 8.dp.toPx(),
-                        lineY + 3.5.dp.toPx(),
-                        textPaint,
+            var cumulativeHours = 0.0
+            segments.forEachIndexed { segIndex, (hours, color) ->
+                val segBottom = y(cumulativeHours)
+                cumulativeHours += hours
+                val segTop = y(cumulativeHours)
+                val segHeight = (segBottom - segTop).coerceAtLeast(1f)
+                val tinted = color.copy(alpha = alpha)
+                if (segIndex == segments.lastIndex) {
+                    drawTopRoundedBar(
+                        color = tinted,
+                        left = barLeft,
+                        top = segTop,
+                        width = barWidth,
+                        height = segHeight,
+                        cornerRadiusPx = barCornerPx,
+                        cornerRadius = barRadius,
+                    )
+                } else {
+                    drawRect(
+                        color = tinted,
+                        topLeft = Offset(barLeft, segTop),
+                        size = Size(barWidth, segHeight),
                     )
                 }
             }
 
-            // Overall average reference line (behind bars)
-            if (breakdown.overallMeanHours in 0.0..axisMax) {
-                val meanY = y(breakdown.overallMeanHours)
-                drawLine(
-                    color = referenceColor,
-                    start = Offset(left, meanY),
-                    end = Offset(right, meanY),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = dashedEffect,
-                )
-            }
-
-            // Bars
-            val slotWidth = (right - left) / buckets.size.coerceAtLeast(1)
-            val barWidth = (slotWidth * 0.58f).coerceIn(8.dp.toPx(), 34.dp.toPx())
-            val barCornerPx = 3.5.dp.toPx().coerceAtMost(barWidth / 2f)
-            val barRadius = CornerRadius(barCornerPx)
-            val showBarValueLabels = selectedIndex == null && slotWidth >= 22.dp.toPx()
-            val useFullShortLabels = slotWidth >= 24.dp.toPx()
-            val valueLabelTextSize = if (buckets.size > 8) 8.dp.toPx() else 9.dp.toPx()
-
-            buckets.forEachIndexed { index, bucket ->
-                val centerX = left + slotWidth * (index + 0.5f)
-                val isSelected = selectedIndex == index
-                val alpha = if (selectedIndex != null && !isSelected) 0.45f else 1f
-
-                if (bucket.hasData) {
-                    val barLeft = centerX - barWidth / 2f
-                    val totalTop = y(bucket.totalSleepHours)
-
-                    // Build bottom-to-top stacked segments:
-                    // Deep -> REM -> Light -> Naps (or Main -> Naps when unstaged)
-                    val segments = if (breakdown.hasStages) {
-                        buildList {
-                            if (bucket.deepHours > 0.01) add(bucket.deepHours to deepColor)
-                            if (bucket.remHours > 0.01) add(bucket.remHours to remColor)
-                            if (bucket.lightHours > 0.01) add(bucket.lightHours to lightColor)
-                            if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
-                        }
-                    } else {
-                        buildList {
-                            if (bucket.mainSleepHours > 0.01) add(bucket.mainSleepHours to mainFallbackColor)
-                            if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
-                        }
-                    }
-
-                    var cumulativeHours = 0.0
-                    segments.forEachIndexed { segIndex, (hours, color) ->
-                        val segBottom = y(cumulativeHours)
-                        cumulativeHours += hours
-                        val segTop = y(cumulativeHours)
-                        val segHeight = (segBottom - segTop).coerceAtLeast(1f)
-                        val tinted = color.copy(alpha = alpha)
-                        if (segIndex == segments.lastIndex) {
-                            drawTopRoundedBar(
-                                color = tinted,
-                                left = barLeft,
-                                top = segTop,
-                                width = barWidth,
-                                height = segHeight,
-                                cornerRadiusPx = barCornerPx,
-                                cornerRadius = barRadius,
-                            )
-                        } else {
-                            drawRect(
-                                color = tinted,
-                                topLeft = Offset(barLeft, segTop),
-                                size = Size(barWidth, segHeight),
-                            )
-                        }
-                    }
-
-                    if (showBarValueLabels) {
-                        textPaint.color = labelColor.toArgb()
-                        textPaint.textSize = valueLabelTextSize
-                        textPaint.textAlign = Paint.Align.CENTER
-                        drawContext.canvas.nativeCanvas.drawText(
-                            "%.1f".format(bucket.totalSleepHours),
-                            centerX,
-                            (totalTop - 5.dp.toPx()).coerceAtLeast(top + 8.dp.toPx()),
-                            textPaint,
-                        )
-                    }
-                }
-
-                // X-axis label
-                val xLabel = if (useFullShortLabels) bucket.label else bucket.label.take(1)
-                textPaint.color = (if (isSelected) activeLabelColor else labelColor).toArgb()
-                textPaint.textSize = 10.dp.toPx()
+            if (showBarValueLabels) {
+                textPaint.color = labelColor.toArgb()
+                textPaint.textSize = valueLabelTextSize
                 textPaint.textAlign = Paint.Align.CENTER
                 drawContext.canvas.nativeCanvas.drawText(
-                    xLabel,
+                    "%.1f".format(bucket.totalSleepHours),
                     centerX,
-                    bottom + 16.dp.toPx(),
+                    (totalTop - 5.dp.toPx()).coerceAtLeast(top + 8.dp.toPx()),
                     textPaint,
                 )
             }
+        }
 
-            // Tooltip
-            selectedIndex?.let { index ->
-                val bucket = buckets.getOrNull(index)
-                if (bucket != null && bucket.hasData) {
-                    val centerX = left + slotWidth * (index + 0.5f)
-                    drawDurationTooltip(
-                        bucket = bucket,
-                        overallMeanHours = breakdown.overallMeanHours,
-                        showStages = breakdown.hasStages,
-                        showNapSplit = breakdown.hasNaps,
-                        countUnit = breakdown.countUnit,
-                        anchorX = centerX,
-                        left = left,
-                        right = right,
-                        top = top,
-                        backgroundColor = tooltipBackground,
-                        borderColor = tooltipBorder,
-                        textColor = tooltipText,
-                        titlePaint = titlePaint,
-                        detailPaint = textPaint,
-                    )
-                }
-            }
+        // X-axis label
+        val xLabel = if (useFullShortLabels) bucket.label else bucket.label.take(1)
+        textPaint.color = (if (isSelected) activeLabelColor else labelColor).toArgb()
+        textPaint.textSize = 10.dp.toPx()
+        textPaint.textAlign = Paint.Align.CENTER
+        drawContext.canvas.nativeCanvas.drawText(
+            xLabel,
+            centerX,
+            bottom + 16.dp.toPx(),
+            textPaint,
+        )
+    }
+
+    // Tooltip
+    selectedIndex?.let { index ->
+        val bucket = buckets.getOrNull(index)
+        if (bucket != null && bucket.hasData) {
+            val centerX = left + slotWidth * (index + 0.5f)
+            drawDurationTooltip(
+                bucket = bucket,
+                overallMeanHours = breakdown.overallMeanHours,
+                showStages = breakdown.hasStages,
+                showNapSplit = breakdown.hasNaps,
+                countUnit = breakdown.countUnit,
+                anchorX = centerX,
+                left = left,
+                right = right,
+                top = top,
+                backgroundColor = tooltipBackground,
+                borderColor = tooltipBorder,
+                textColor = tooltipText,
+                titlePaint = titlePaint,
+                detailPaint = textPaint,
+            )
         }
     }
 }

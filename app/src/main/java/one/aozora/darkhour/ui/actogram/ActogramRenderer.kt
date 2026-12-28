@@ -59,6 +59,7 @@ internal fun DrawScope.drawActogram(
     currentTime: Instant = Instant.now(),
     currentZone: ZoneId = ZoneId.systemDefault(),
     dayHighlights: DayOfWeekHighlightSettings = DayOfWeekHighlightSettings(),
+    showCurrentTimeIndicator: Boolean = true,
 ) {
     val axisHeight = ActogramMetricsDefaults.AxisHeightDp.dp.toPx()
     val rowHeight = rowHeightDp.dp.toPx()
@@ -99,13 +100,17 @@ internal fun DrawScope.drawActogram(
                 topLeft = Offset(0f, top),
                 size = Size(size.width, rowHeight),
             )
-            val currentTimeHour = row?.let {
-                resolveRowCurrentTimeHour(
-                    row = it,
-                    rowHours = layout.rowHours,
-                    currentTime = currentTime,
-                    currentZone = currentZone,
-                )
+            val currentTimeHour = if (showCurrentTimeIndicator) {
+                row?.let {
+                    resolveRowCurrentTimeHour(
+                        row = it,
+                        rowHours = layout.rowHours,
+                        currentTime = currentTime,
+                        currentZone = currentZone,
+                    )
+                }
+            } else {
+                null
             }
             if (row != null) {
                 dateColumnBackgroundColor(row.date, colors, dayHighlights)?.let { color ->

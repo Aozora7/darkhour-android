@@ -73,13 +73,19 @@ object DarkHourTheme {
         get() = LocalDarkHourColors.current
 }
 
+internal fun darkHourColorScheme(darkTheme: Boolean) =
+    if (darkTheme) DarkColorScheme else LightColorScheme
+
+internal fun darkHourColors(darkTheme: Boolean): DarkHourColors =
+    if (darkTheme) DarkHourDarkColors else DarkHourLightColors
+
 @Composable
 fun DarkHourTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val darkHourColors = if (darkTheme) DarkHourDarkColors else DarkHourLightColors
+    val colorScheme = darkHourColorScheme(darkTheme)
+    val darkHourColors = darkHourColors(darkTheme)
     CompositionLocalProvider(LocalDarkHourColors provides darkHourColors) {
         MaterialTheme(
             colorScheme = colorScheme,

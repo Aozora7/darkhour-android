@@ -1,0 +1,202 @@
+package one.aozora.darkhour.ui.export
+
+import one.aozora.darkhour.data.SleepExportRange
+import one.aozora.darkhour.ui.DemoData
+import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
+import one.aozora.darkhour.ui.schedule.ScheduleEntry
+import one.aozora.darkhour.ui.settings.AppSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+class ImageExportContentAndLayoutTest {
+    private val zoneId = ZoneId.of("UTC")
+
+    private fun sampleSchedule(): List<ScheduleEntry> = listOf(
+        ScheduleEntry(
+            id = 1L,
+            label = "Work",
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(17, 0),
+            daysOfWeek = setOf(
+                DayOfWeek.MONDAY,
+                DayOfWeek.TUESDAY,
+                DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY,
+                DayOfWeek.FRIDAY,
+            ),
+            color = 0xFF3FA9F5L,
+            enabled = true,
+        ),
+    )
+
+    private fun demoRequest(
+        startDate: LocalDate = LocalDate.ofEpochDay(0),
+        endDate: LocalDate = DemoData.records.maxOf { it.dateOfSleep }.plusDays(1),
+        includeStats: Boolean = false,
+        includeForecast: Boolean = true,
+        includeSchedule: Boolean = true,
+        settings: AppSettings = AppSettings(forecastDays = 3),
+        displayOptions: ActogramDisplayOptions = ActogramDisplayOptions(),
+    ): ImageExportRequest = ImageExportRequest(
+        range = SleepExportRange(startDate, endDate, zoneId),
+        includeStats = includeStats,
+        includeForecast = includeForecast,
+        includeSchedule = includeSchedule,
+        darkTheme = true,
+        appVersionLabel = "Dark Hour 1.5.0",
+        use24HourTime = true,
+        settings = settings,
+        displayOptions = displayOptions,
+        scheduleEntries = sampleSchedule(),
+    )
+
+    @Test
+    fun resolvesAllAvailableRangeAndRespectsForecastAndScheduleCheckboxes() {
+        val withExtras = buildImageExportContent(
+            displayRecords = DemoData.records,
+            analysisRecords = DemoData.records,
+            request = demoRequest(includeStats = true, includeForecast = true, includeSchedule = true),
+        )
+        assertTrue(withExtras.effectiveStartDate.isAfter(LocalDate.ofEpochDay(0)))
+        assertTrue(withExtras.recordCount > 0)
+        assertTrue(withExtras.hasForecastOverlays)
+        assertTrue(withExtras.scheduleLegendItems.isNotEmpty())
+        assertTrue(withExtras.displayOptions.showSchedule)
+        val stats = withExtras.stats
+        assertNotNull(stats)
+        assertEquals(6, stats!!.metrics.size)
+        assertTrue(stats.weekdaySleepBreakdown.hasData)
+        assertTrue(stats.hourlySleepProfile.hasData)
+
+        val withoutExtras = buildImageExportContent(
+            displayRecords = DemoData.records,
+            analysisRecords = DemoData.records,
+            request = demoRequest(includeStats = false, includeForecast = false, includeSchedule = false),
+        )
+        assertFalse(withoutExtras.hasForecastOverlays)
+        assertTrue(withoutExtras.scheduleLegendItems.isEmpty())
+        assertFalse(withoutExtras.displayOptions.showSchedule)
+        assertNull(withoutExtras.stats)
+    }
+
+    @Test
+    fun forecastCheckboxStillGeneratesForecastWhenConfiguredForecastDaysIsZero() {
+        val content = buildImageExportContent(
+            displayRecords = DemoData.records,
+            analysisRecords = DemoData.records,
+            request = demoRequest(
+                includeForecast = true,
+                settings = AppSettings(forecastDays = 0),
+            ),
+        )
+        assertTrue(content.hasForecastOverlays)
+    }
+
+    @Test
+    fun multiColumnStatsLayoutUsesThreeMetricColumnsAndTwoChartColumnsWithoutOverlap() {
+        val content = buildImageExportContent(
+            displayRecords = DemoData.records,
+            analysisRecords = DemoData.records,
+            request = demoRequest(includeStats = true),
+        )
+        val layout = computeImageExportLayout(content, legendLineCount = 2)
+        val statsLayout = layout.statsLayout
+        assertNotNull(statsLayout)
+        statsLayout!!
+
+        // 6 metrics arranged in 3 columns x 2 rows
+        assertEquals(6, statsLayout.metricRects.size)
+        assertEquals(statsLayout.metricRects[0].top, statsLayout.metricRects[1].top, 0.01f)
+        assertEquals(statsLayout.metricRects[1].top, statsLayout.metricRects[2].top, 0.01f)
+        assertTrue(statsLayout.metricRects[3].top > statsLayout.metricRects[0].bottom)
+
+        // All 6 charts arranged in 2 columns x 3 rows
+        assertEquals(6, statsLayout.chartSlots.size)
+        assertEquals(statsLayout.chartSlots[0].containerRect.top, statsLayout.chartSlots[1].containerRect.top, 0.01f)
+        assertEquals(statsLayout.chartSlots[2].containerRect.top, statsLayout.chartSlots[3].containerRect.top, 0.01f)
+        assertEquals(statsLayout.chartSlots[4].containerRect.top, statsLayout.chartSlots[5].containerRect.top, 0.01f)
+        assertTrue(statsLayout.chartSlots[1].containerRect.left > statsLayout.chartSlots[0].containerRect.right)
+        assertTrue(statsLayout.chartSlots[2].containerRect.top > statsLayout.chartSlots[0].containerRect.bottom)
+        assertTrue(statsLayout.chartSlots[5].containerRect.bottom <= statsLayout.bottomDp)
+    }
+
+    @Test
+    fun emptyRangeProducesValidCompactLayout() {
+        val content = buildImageExportContent(
+            displayRecords = emptyList(),
+            analysisRecords = emptyList(),
+            request = demoRequest(
+                startDate = LocalDate.of(2026, 1, 1),
+                endDate = LocalDate.of(2026, 1, 10),
+                includeStats = true,
+            ),
+        )
+        assertEquals(0, content.recordCount)
+        assertFalse(content.actogramLayout.hasRealData)
+        val layout = computeImageExportLayout(content)
+        assertEquals(1600, layout.widthPx)
+        assertTrue(layout.totalHeightPx > layout.headerHeightPx)
+    }
+
+    @Test
+    fun visibleActogramRowsForBandCoversAllRowsAcrossBands() {
+        val rowCount = 40
+        val actogramTopPx = 200
+        val axisHeightPx = 60f
+        val rowHeightPx = 44f
+        val totalHeight = actogramTopPx + axisHeightPx.toInt() + rowCount * rowHeightPx.toInt() + 100
+
+        val covered = mutableSetOf<Int>()
+        var bandTop = 0
+        while (bandTop < totalHeight) {
+            val bandBottom = minOf(bandTop + 256, totalHeight)
+            val rows = visibleActogramRowsForBand(
+                rowCount = rowCount,
+                actogramTopPx = actogramTopPx,
+                axisHeightPx = axisHeightPx,
+                rowHeightPx = rowHeightPx,
+                bandTopPx = bandTop,
+                bandBottomPx = bandBottom,
+            )
+            rows.forEach { covered += it }
+            bandTop = bandBottom
+        }
+        assertEquals((0 until rowCount).toSet(), covered)
+    }
+
+    @Test
+    fun suggestedFileNameAndSummaryReflectExportScope() {
+        val range = SleepExportRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 31), zoneId)
+        assertEquals(
+            "darkhour-actogram-2026-01-01-to-2026-03-31.png",
+            suggestedImageExportFileName(range, includeStats = false),
+        )
+        assertEquals(
+            "darkhour-actogram-stats-2026-01-01-to-2026-03-31.png",
+            suggestedImageExportFileName(range, includeStats = true),
+        )
+        val allRange = SleepExportRange(LocalDate.ofEpochDay(0), LocalDate.of(2026, 3, 31), zoneId)
+        assertEquals(
+            "darkhour-actogram-all-to-2026-03-31.png",
+            suggestedImageExportFileName(allRange, includeStats = false),
+        )
+        assertEquals(
+            "Exported actogram and stats PNG (1600×2400 px, 12 sleep records)",
+            ImageExportResult(
+                widthPx = 1600,
+                heightPx = 2400,
+                recordCount = 12,
+                includesStats = true,
+                destination = ImageExportDestination.SAVE_FILE,
+            ).summaryText(),
+        )
+    }
+}
