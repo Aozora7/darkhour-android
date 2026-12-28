@@ -293,14 +293,20 @@ internal fun ImportExportSettingsSection(
             doublePlot = imageDoublePlot,
         )
 
-        fun submitImageExport(destination: ImageExportDestination) {
+        fun submitImageExport(
+            destination: ImageExportDestination,
+            effectiveRowHeightDp: Float,
+        ) {
             showImageExportDialog = false
             persistImageExportSettings(
                 includeForecast = imageIncludeForecast,
                 includeSchedule = imageIncludeSchedule,
                 doublePlot = imageDoublePlot,
             )
-            healthConnect.onExportImage(currentImageRequest, destination)
+            healthConnect.onExportImage(
+                currentImageRequest.copy(rowHeightDp = effectiveRowHeightDp),
+                destination,
+            )
         }
 
         ImageExportDialog(
@@ -316,6 +322,7 @@ internal fun ImportExportSettingsSection(
             configuredForecastDays = settings.forecastDays,
             loadedRecords = loadedRecords,
             allLoadedRecords = healthConnect.statsAllRecords,
+            availableHistoryDays = healthConnect.totalHistoryDays ?: healthConnect.availableHistoryDays,
             previewRequest = currentImageRequest,
             onRangeChange = { start, end ->
                 imageStartDate = start
@@ -344,8 +351,8 @@ internal fun ImportExportSettingsSection(
                 persistImageExportSettings(doublePlot = it)
             },
             onDismiss = { showImageExportDialog = false },
-            onSave = { submitImageExport(ImageExportDestination.SAVE_FILE) },
-            onShare = { submitImageExport(ImageExportDestination.SHARE) },
+            onSave = { effectiveRowHeight -> submitImageExport(ImageExportDestination.SAVE_FILE, effectiveRowHeight) },
+            onShare = { effectiveRowHeight -> submitImageExport(ImageExportDestination.SHARE, effectiveRowHeight) },
         )
     }
 

@@ -402,6 +402,20 @@ class ImageExportContentAndLayoutTest {
     }
 
     @Test
+    fun maxSelectableExportRowHeightCapsLongSpansToStayUnderMaxTotalHeight() {
+        // Short 30-day span allows full 40dp maximum
+        assertEquals(40f, maxSelectableExportRowHeightDp(rowCount = 30, fixedOverheadDp = 120f), 0.01f)
+        // 1-year span without stats still allows full 40dp
+        assertEquals(40f, maxSelectableExportRowHeightDp(rowCount = 365, fixedOverheadDp = 120f), 0.01f)
+        // 2-year span with stats (~1180dp overhead) caps around 20dp to stay within 32,000 px
+        val twoYearCap = maxSelectableExportRowHeightDp(rowCount = 730, fixedOverheadDp = 1180f)
+        assertEquals(20f, twoYearCap, 0.01f)
+        assertTrue((1180f + 730 * twoYearCap) * 2f <= ImageExportLayoutDefaults.MaxTotalHeightPx)
+        // Very long 10-year span floors cleanly at MIN_IMAGE_EXPORT_ROW_HEIGHT_DP (8dp)
+        assertEquals(8f, maxSelectableExportRowHeightDp(rowCount = 3650, fixedOverheadDp = 1180f), 0.01f)
+    }
+
+    @Test
     fun selectPreviewSourceRecordsMarksOlderRangesAsEstimated() {
         val loaded = DemoData.records.takeLast(15)
         val oldestLoaded = loaded.minOf { it.startTime.atZone(zoneId).toLocalDate() }

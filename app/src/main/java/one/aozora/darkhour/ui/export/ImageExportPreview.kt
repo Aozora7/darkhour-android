@@ -83,7 +83,7 @@ internal data class ImageExportPreviewSummary(
     val estimatedWidthPx: Int,
     val estimatedHeightPx: Int,
     val isEstimatedRange: Boolean,
-    val isHeightCompacted: Boolean,
+    val maxSelectableRowHeightDp: Float,
 )
 
 internal data class PreviewSourceSelection(
@@ -261,6 +261,7 @@ private fun renderPreparedPreview(
     darkTheme: Boolean,
     viewportWidthDp: Float,
     viewportHeightDp: Float,
+    availableHistoryDays: Int,
 ): RenderedExportPreview {
     val adjustedFull = prepared.fullContent.copy(
         request = prepared.fullContent.request.copy(
@@ -297,18 +298,44 @@ private fun renderPreparedPreview(
         density = ImageExportLayoutDefaults.Density,
     )
 
-    val estimatedHeightPx = if (
-        prepared.isEstimatedRange &&
-        prepared.originalRequestRange.startDate != LocalDate.ofEpochDay(0)
-    ) {
-        val requestedDays = (
-            ChronoUnit.DAYS.between(
-                prepared.originalRequestRange.startDate,
-                prepared.originalRequestRange.endDate,
-            ) + 1
-            ).coerceAtLeast(1L).toInt()
-        val extraRows = (requestedDays - adjustedFull.displayedRows.size).coerceAtLeast(0)
-        val deltaPx = ceil(extraRows * fullLayout.effectiveRowHeightDp * ImageExportLayoutDefaults.Density).toInt()
+    val estimatedRowCount = if (prepared.isEstimatedRange) {
+        if (prepared.originalRequestRange.startDate != LocalDate.ofEpochDay(0)) {
+            val requestedDays = (
+                ChronoUnit.DAYS.between(
+                    prepared.originalRequestRange.startDate,
+                    prepared.originalRequestRange.endDate,
+                ) + 1
+                ).coerceAtLeast(1L).toInt()
+            maxOf(adjustedFull.displayedRows.size, requestedDays)
+        } else {
+            maxOf(adjustedFull.displayedRows.size, availableHistoryDays)
+        }
+    } else {
+        adjustedFull.displayedRows.size
+    }
+
+    val fullStatsHeightDp = adjustedFull.stats?.let { stats ->
+        computeImageExportStatsLayout(stats = stats, startTopDp = 0f, widthDp = widthDp).bottomDp
+    } ?: 0f
+    val fullFixedOverheadDp = fullLayout.headerHeightDp +
+        ActogramMetricsDefaults.AxisHeightDp +
+        8f +
+        (if (adjustedFull.stats == null) 12f else 0f) +
+        fullStatsHeightDp
+    val maxSelectableRowHeightDp = if (!adjustedFull.actogramLayout.hasRealData) {
+        fullLayout.maxSelectableRowHeightDp
+    } else {
+        maxSelectableExportRowHeightDp(
+            rowCount = estimatedRowCount,
+            fixedOverheadDp = fullFixedOverheadDp,
+            density = ImageExportLayoutDefaults.Density,
+        )
+    }
+
+    val estimatedHeightPx = if (prepared.isEstimatedRange && estimatedRowCount > adjustedFull.displayedRows.size) {
+        val extraRows = estimatedRowCount - adjustedFull.displayedRows.size
+        val clampedRowHeightDp = fullLayout.effectiveRowHeightDp.coerceAtMost(maxSelectableRowHeightDp)
+        val deltaPx = ceil(extraRows * clampedRowHeightDp * ImageExportLayoutDefaults.Density).toInt()
         (fullLayout.totalHeightPx + deltaPx).coerceAtMost(ImageExportLayoutDefaults.MaxTotalHeightPx)
     } else {
         fullLayout.totalHeightPx
@@ -378,7 +405,7 @@ private fun renderPreparedPreview(
         estimatedWidthPx = fullLayout.widthPx,
         estimatedHeightPx = estimatedHeightPx,
         isEstimatedRange = prepared.isEstimatedRange,
-        isHeightCompacted = fullLayout.isHeightCompacted,
+        maxSelectableRowHeightDp = maxSelectableRowHeightDp,
     )
 
     if (!slice.isCut || !adjustedFull.actogramLayout.hasRealData) {
@@ -706,7 +733,9 @@ private inline fun drawPreviewRegion(
 internal fun ImageExportPreviewPane(
     loadedRecords: List<SleepRecord>,
     allLoadedRecords: List<SleepRecord>?,
+    availableHistoryDays: Int,
     request: ImageExportRequest,
+    onSummaryChange: (ImageExportPreviewSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var prepared by remember { mutableStateOf<PreparedPreviewContent?>(null) }
@@ -750,215 +779,207 @@ internal fun ImageExportPreviewPane(
         }
     }
 
+    LaunchedEffect(preview?.summary) {
+        preview?.summary?.let(onSummaryChange)
+    }
+
     val isLoading = preview == null || isPreparing || isRendering
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        modifier = modifier.testTag("image_export_preview"),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .testTag("image_export_preview"),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val viewportWidthDp = maxWidth.value.roundToInt().coerceAtLeast(1)
-                    val viewportHeightDp = maxHeight.value.roundToInt().coerceAtLeast(1)
+        Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val viewportWidthDp = maxWidth.value.roundToInt().coerceAtLeast(1)
+                val viewportHeightDp = maxHeight.value.roundToInt().coerceAtLeast(1)
 
-                    // Fast bitmap redraw when viewport, rowHeightDp, widthDp, doublePlot, or theme changes
-                    LaunchedEffect(
-                        prepared,
-                        request.widthDp,
-                        request.rowHeightDp,
-                        request.doublePlot,
-                        request.darkTheme,
-                        viewportWidthDp,
-                        viewportHeightDp,
-                    ) {
-                        val currentPrepared = prepared ?: return@LaunchedEffect
-                        isRendering = true
-                        try {
-                            preview = withContext(Dispatchers.Default) {
-                                renderPreparedPreview(
-                                    prepared = currentPrepared,
-                                    widthDp = request.widthDp,
-                                    rowHeightDp = request.rowHeightDp,
-                                    doublePlot = request.doublePlot,
-                                    darkTheme = request.darkTheme,
-                                    viewportWidthDp = viewportWidthDp.toFloat(),
-                                    viewportHeightDp = viewportHeightDp.toFloat(),
-                                )
-                            }
-                        } finally {
-                            isRendering = false
+                // Fast bitmap redraw when viewport, rowHeightDp, widthDp, doublePlot, or theme changes
+                LaunchedEffect(
+                    prepared,
+                    request.widthDp,
+                    request.rowHeightDp,
+                    request.doublePlot,
+                    request.darkTheme,
+                    viewportWidthDp,
+                    viewportHeightDp,
+                    availableHistoryDays,
+                ) {
+                    val currentPrepared = prepared ?: return@LaunchedEffect
+                    isRendering = true
+                    try {
+                        preview = withContext(Dispatchers.Default) {
+                            renderPreparedPreview(
+                                prepared = currentPrepared,
+                                widthDp = request.widthDp,
+                                rowHeightDp = request.rowHeightDp,
+                                doublePlot = request.doublePlot,
+                                darkTheme = request.darkTheme,
+                                viewportWidthDp = viewportWidthDp.toFloat(),
+                                viewportHeightDp = viewportHeightDp.toFloat(),
+                                availableHistoryDays = availableHistoryDays,
+                            )
                         }
+                    } finally {
+                        isRendering = false
+                    }
+                }
+
+                val rendered = preview
+                if (rendered == null) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("image_export_preview_loading"),
+                    )
+                } else {
+                    val density = LocalDensity.current
+                    val hasActogramCut = rendered.bottomBitmap != null && rendered.omittedRowCount > 0
+                    val hasStatsCut = rendered.omittedChartCount > 0
+                    val cutCount = (if (hasActogramCut) 1 else 0) + (if (hasStatsCut) 1 else 0)
+                    val cutHeightPx = with(density) { PREVIEW_CUT_HEIGHT.toPx() }
+                    val availableWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                    val availableHeightPx = (constraints.maxHeight.toFloat() - cutCount * cutHeightPx)
+                        .coerceAtLeast(1f)
+                    val imageWidthPx = rendered.topBitmap.width.toFloat().coerceAtLeast(1f)
+                    val totalImageHeightPx = (
+                        rendered.topBitmap.height + (rendered.bottomBitmap?.height ?: 0)
+                        ).toFloat().coerceAtLeast(1f)
+                    val scale = minOf(
+                        availableWidthPx / imageWidthPx,
+                        availableHeightPx / totalImageHeightPx,
+                    )
+                    val displayWidthDp = with(density) { (imageWidthPx * scale).toDp() }
+                    val topHeightDp = with(density) { (rendered.topBitmap.height * scale).toDp() }
+                    val bottomHeightDp = rendered.bottomBitmap?.let {
+                        with(density) { (it.height * scale).toDp() }
                     }
 
-                    val rendered = preview
-                    if (rendered == null) {
-                        CircularProgressIndicator(
+                    Column(
+                        modifier = Modifier
+                            .width(displayWidthDp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(rendered.colors.actogramBackground),
+                    ) {
+                        Image(
+                            bitmap = rendered.topBitmap,
+                            contentDescription = "Export image preview",
+                            contentScale = ContentScale.FillBounds,
                             modifier = Modifier
-                                .size(28.dp)
-                                .testTag("image_export_preview_loading"),
+                                .fillMaxWidth()
+                                .height(topHeightDp),
                         )
-                    } else {
-                        val density = LocalDensity.current
-                        val hasActogramCut = rendered.bottomBitmap != null && rendered.omittedRowCount > 0
-                        val hasStatsCut = rendered.omittedChartCount > 0
-                        val cutCount = (if (hasActogramCut) 1 else 0) + (if (hasStatsCut) 1 else 0)
-                        val cutHeightPx = with(density) { PREVIEW_CUT_HEIGHT.toPx() }
-                        val availableWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                        val availableHeightPx = (constraints.maxHeight.toFloat() - cutCount * cutHeightPx)
-                            .coerceAtLeast(1f)
-                        val imageWidthPx = rendered.topBitmap.width.toFloat().coerceAtLeast(1f)
-                        val totalImageHeightPx = (
-                            rendered.topBitmap.height + (rendered.bottomBitmap?.height ?: 0)
-                            ).toFloat().coerceAtLeast(1f)
-                        val scale = minOf(
-                            availableWidthPx / imageWidthPx,
-                            availableHeightPx / totalImageHeightPx,
-                        )
-                        val displayWidthDp = with(density) { (imageWidthPx * scale).toDp() }
-                        val topHeightDp = with(density) { (rendered.topBitmap.height * scale).toDp() }
-                        val bottomHeightDp = rendered.bottomBitmap?.let {
-                            with(density) { (it.height * scale).toDp() }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .width(displayWidthDp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(rendered.colors.actogramBackground),
-                        ) {
+                        if (hasActogramCut && bottomHeightDp != null) {
+                            val rowUnit = when {
+                                rendered.isTauMode && rendered.omittedRowCount == 1 -> "row"
+                                rendered.isTauMode -> "rows"
+                                rendered.omittedRowCount == 1 -> "day"
+                                else -> "days"
+                            }
+                            PreviewCutDivider(
+                                label = "%,d %s omitted".format(rendered.omittedRowCount, rowUnit),
+                                backgroundColor = rendered.colors.actogramBackground,
+                                lineColor = rendered.colors.actogramGridMajor,
+                                textColor = rendered.colors.actogramAxisText,
+                                testTag = "image_export_preview_cut",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(PREVIEW_CUT_HEIGHT),
+                            )
                             Image(
-                                bitmap = rendered.topBitmap,
-                                contentDescription = "Export image preview",
+                                bitmap = rendered.bottomBitmap,
+                                contentDescription = null,
                                 contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(topHeightDp),
+                                    .height(bottomHeightDp),
                             )
-                            if (hasActogramCut && bottomHeightDp != null) {
-                                val rowUnit = when {
-                                    rendered.isTauMode && rendered.omittedRowCount == 1 -> "row"
-                                    rendered.isTauMode -> "rows"
-                                    rendered.omittedRowCount == 1 -> "day"
-                                    else -> "days"
-                                }
-                                PreviewCutDivider(
-                                    label = "%,d %s omitted".format(rendered.omittedRowCount, rowUnit),
-                                    backgroundColor = rendered.colors.actogramBackground,
-                                    lineColor = rendered.colors.actogramGridMajor,
-                                    textColor = rendered.colors.actogramAxisText,
-                                    testTag = "image_export_preview_cut",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(PREVIEW_CUT_HEIGHT),
-                                )
-                                Image(
-                                    bitmap = rendered.bottomBitmap,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.FillBounds,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(bottomHeightDp),
-                                )
-                            }
-                            if (hasStatsCut) {
-                                val chartUnit = if (rendered.omittedChartCount == 1) "chart" else "charts"
-                                PreviewCutDivider(
-                                    label = "%,d more %s".format(rendered.omittedChartCount, chartUnit),
-                                    backgroundColor = rendered.statsSurfaceColor,
-                                    lineColor = rendered.statsLineColor,
-                                    textColor = rendered.statsTextColor,
-                                    testTag = "image_export_preview_stats_cut",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(PREVIEW_CUT_HEIGHT),
-                                )
-                            }
+                        }
+                        if (hasStatsCut) {
+                            val chartUnit = if (rendered.omittedChartCount == 1) "chart" else "charts"
+                            PreviewCutDivider(
+                                label = "%,d more %s".format(rendered.omittedChartCount, chartUnit),
+                                backgroundColor = rendered.statsSurfaceColor,
+                                lineColor = rendered.statsLineColor,
+                                textColor = rendered.statsTextColor,
+                                testTag = "image_export_preview_stats_cut",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(PREVIEW_CUT_HEIGHT),
+                            )
                         }
                     }
                 }
+            }
 
-                if (preview != null && isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            ),
-                            modifier = Modifier.testTag("image_export_preview_loading"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Text(
-                                    text = "Updating preview…",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .align(Alignment.TopCenter),
+            preview?.summary?.let { summary ->
+                val prefix = if (summary.isEstimatedRange) "~" else ""
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .testTag("image_export_preview_dimensions"),
+                ) {
+                    Text(
+                        text = "$prefix${summary.estimatedWidthPx} × %,d px".format(summary.estimatedHeightPx),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     )
                 }
             }
-        }
 
-        val summary = preview?.summary
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = when {
-                    summary == null -> "Rendering preview…"
-                    isLoading -> "Updating preview…"
-                    else -> {
-                        val prefix = if (summary.isEstimatedRange) "~" else ""
-                        val compacted = if (summary.isHeightCompacted) " · Auto-compacted" else ""
-                        "$prefix${summary.estimatedWidthPx} × %,d px$compacted".format(summary.estimatedHeightPx)
+            if (preview != null && isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                        modifier = Modifier.testTag("image_export_preview_loading"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                text = "Updating preview…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("image_export_preview_dimensions"),
-            )
-            if (summary?.isEstimatedRange == true) {
-                Text(
-                    text = "Sample from loaded data",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .align(Alignment.TopCenter),
                 )
             }
         }

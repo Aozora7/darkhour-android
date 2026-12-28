@@ -1,7 +1,13 @@
 package one.aozora.darkhour.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,12 +22,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,29 +44,41 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.ui.export.DEFAULT_EXPORT_FORECAST_DAYS
+import one.aozora.darkhour.ui.export.ImageExportLayoutDefaults
 import one.aozora.darkhour.ui.export.ImageExportPreviewPane
 import one.aozora.darkhour.ui.export.ImageExportRequest
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun ImageExportDialog(
@@ -71,6 +94,7 @@ internal fun ImageExportDialog(
     configuredForecastDays: Int,
     loadedRecords: List<SleepRecord>,
     allLoadedRecords: List<SleepRecord>?,
+    availableHistoryDays: Int,
     previewRequest: ImageExportRequest,
     onRangeChange: (LocalDate, LocalDate) -> Unit,
     onRowHeightChange: (Float) -> Unit,
@@ -81,11 +105,18 @@ internal fun ImageExportDialog(
     onIncludeScheduleChange: (Boolean) -> Unit,
     onDoublePlotChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onSave: () -> Unit,
-    onShare: () -> Unit,
+    onSave: (effectiveRowHeightDp: Float) -> Unit,
+    onShare: (effectiveRowHeightDp: Float) -> Unit,
 ) {
     var pickingStart by remember { mutableStateOf<Boolean?>(null) }
+    var maxSelectableRowHeightDp by remember { mutableStateOf(MAX_IMAGE_EXPORT_ROW_HEIGHT_DP) }
+    var showLimitExplanation by remember { mutableStateOf(false) }
     val effectiveForecastDays = configuredForecastDays.takeIf { it > 0 } ?: DEFAULT_EXPORT_FORECAST_DAYS
+    val clampedRowHeightDp = rowHeightDp.coerceIn(
+        MIN_IMAGE_EXPORT_ROW_HEIGHT_DP,
+        maxSelectableRowHeightDp.coerceAtLeast(MIN_IMAGE_EXPORT_ROW_HEIGHT_DP),
+    )
+    val effectivePreviewRequest = previewRequest.copy(rowHeightDp = clampedRowHeightDp)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -108,8 +139,8 @@ internal fun ImageExportDialog(
             ) {
                 ImageExportTopBar(
                     onDismiss = onDismiss,
-                    onShare = onShare,
-                    onSave = onSave,
+                    onShare = { onShare(clampedRowHeightDp) },
+                    onSave = { onSave(clampedRowHeightDp) },
                 )
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -130,7 +161,11 @@ internal fun ImageExportDialog(
                             ImageExportPreviewPane(
                                 loadedRecords = loadedRecords,
                                 allLoadedRecords = allLoadedRecords,
-                                request = previewRequest,
+                                availableHistoryDays = availableHistoryDays,
+                                request = effectivePreviewRequest,
+                                onSummaryChange = { summary ->
+                                    maxSelectableRowHeightDp = summary.maxSelectableRowHeightDp
+                                },
                                 modifier = Modifier
                                     .weight(1.15f)
                                     .fillMaxHeight(),
@@ -139,7 +174,8 @@ internal fun ImageExportDialog(
                                 startDate = startDate,
                                 endDate = endDate,
                                 customDays = customDays,
-                                rowHeightDp = rowHeightDp,
+                                rowHeightDp = clampedRowHeightDp,
+                                maxSelectableRowHeightDp = maxSelectableRowHeightDp,
                                 width = width,
                                 includeStats = includeStats,
                                 includeForecast = includeForecast,
@@ -151,6 +187,7 @@ internal fun ImageExportDialog(
                                 onRangeChange = onRangeChange,
                                 onRowHeightChange = onRowHeightChange,
                                 onRowHeightChangeFinished = onRowHeightChangeFinished,
+                                onShowLimitInfo = { showLimitExplanation = true },
                                 onWidthChange = onWidthChange,
                                 onIncludeStatsChange = onIncludeStatsChange,
                                 onIncludeForecastChange = onIncludeForecastChange,
@@ -172,7 +209,11 @@ internal fun ImageExportDialog(
                             ImageExportPreviewPane(
                                 loadedRecords = loadedRecords,
                                 allLoadedRecords = allLoadedRecords,
-                                request = previewRequest,
+                                availableHistoryDays = availableHistoryDays,
+                                request = effectivePreviewRequest,
+                                onSummaryChange = { summary ->
+                                    maxSelectableRowHeightDp = summary.maxSelectableRowHeightDp
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
@@ -185,7 +226,8 @@ internal fun ImageExportDialog(
                                 startDate = startDate,
                                 endDate = endDate,
                                 customDays = customDays,
-                                rowHeightDp = rowHeightDp,
+                                rowHeightDp = clampedRowHeightDp,
+                                maxSelectableRowHeightDp = maxSelectableRowHeightDp,
                                 width = width,
                                 includeStats = includeStats,
                                 includeForecast = includeForecast,
@@ -197,6 +239,7 @@ internal fun ImageExportDialog(
                                 onRangeChange = onRangeChange,
                                 onRowHeightChange = onRowHeightChange,
                                 onRowHeightChangeFinished = onRowHeightChangeFinished,
+                                onShowLimitInfo = { showLimitExplanation = true },
                                 onWidthChange = onWidthChange,
                                 onIncludeStatsChange = onIncludeStatsChange,
                                 onIncludeForecastChange = onIncludeForecastChange,
@@ -220,6 +263,30 @@ internal fun ImageExportDialog(
             endDate = endDate,
             onRangeChange = onRangeChange,
             onDismiss = { pickingStart = null },
+        )
+    }
+
+    if (showLimitExplanation) {
+        val maxDp = maxSelectableRowHeightDp.roundToInt()
+        AlertDialog(
+            onDismissRequest = { showLimitExplanation = false },
+            title = { Text("Row height limit") },
+            text = {
+                Text(
+                    "For this date range, row height is capped at $maxDp dp so the exported PNG " +
+                        "stays within the %,d px height limit supported by most gallery and messaging apps. "
+                            .format(ImageExportLayoutDefaults.MaxTotalHeightPx) +
+                        "Select a shorter range or turn off Stats to allow taller rows.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showLimitExplanation = false },
+                    modifier = Modifier.testTag("close_row_height_limit_dialog"),
+                ) {
+                    Text("OK")
+                }
+            },
         )
     }
 }
@@ -278,6 +345,7 @@ private fun ImageExportControlsPanel(
     endDate: LocalDate,
     customDays: Int,
     rowHeightDp: Float,
+    maxSelectableRowHeightDp: Float,
     width: ImageExportWidth,
     includeStats: Boolean,
     includeForecast: Boolean,
@@ -289,6 +357,7 @@ private fun ImageExportControlsPanel(
     onRangeChange: (LocalDate, LocalDate) -> Unit,
     onRowHeightChange: (Float) -> Unit,
     onRowHeightChangeFinished: () -> Unit,
+    onShowLimitInfo: () -> Unit,
     onWidthChange: (ImageExportWidth) -> Unit,
     onIncludeStatsChange: (Boolean) -> Unit,
     onIncludeForecastChange: (Boolean) -> Unit,
@@ -402,34 +471,14 @@ private fun ImageExportControlsPanel(
             }
         }
 
-        // Vertical scale (dedicated export row height)
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Row height",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    text = "${rowHeightDp.roundToInt()} dp",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Slider(
-                value = rowHeightDp.coerceIn(
-                    MIN_IMAGE_EXPORT_ROW_HEIGHT_DP,
-                    MAX_IMAGE_EXPORT_ROW_HEIGHT_DP,
-                ),
-                onValueChange = { onRowHeightChange(it.roundToInt().toFloat()) },
-                onValueChangeFinished = onRowHeightChangeFinished,
-                valueRange = MIN_IMAGE_EXPORT_ROW_HEIGHT_DP..MAX_IMAGE_EXPORT_ROW_HEIGHT_DP,
-                modifier = Modifier.testTag("image_export_row_height_slider"),
-            )
-        }
+        // Vertical scale (dedicated export row height, capped to fit image height limit)
+        CappedRowHeightSlider(
+            valueDp = rowHeightDp,
+            maxSelectableDp = maxSelectableRowHeightDp,
+            onValueChange = onRowHeightChange,
+            onValueChangeFinished = onRowHeightChangeFinished,
+            onShowLimitInfo = onShowLimitInfo,
+        )
 
         // Dense option chips
         FlowRow(
@@ -462,6 +511,238 @@ private fun ImageExportControlsPanel(
                 modifier = Modifier.testTag("image_export_double_plot"),
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CappedRowHeightSlider(
+    valueDp: Float,
+    maxSelectableDp: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    onShowLimitInfo: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val safeMaxDp = maxSelectableDp.coerceIn(
+        MIN_IMAGE_EXPORT_ROW_HEIGHT_DP,
+        MAX_IMAGE_EXPORT_ROW_HEIGHT_DP,
+    )
+    val isCapped = safeMaxDp < MAX_IMAGE_EXPORT_ROW_HEIGHT_DP - 0.5f
+    var showCapNotice by remember { mutableStateOf(false) }
+    var capNoticeCounter by remember { mutableIntStateOf(0) }
+    var hitCapInCurrentDrag by remember { mutableStateOf(false) }
+
+    LaunchedEffect(capNoticeCounter) {
+        if (capNoticeCounter > 0) {
+            showCapNotice = true
+            delay(2600.milliseconds)
+            showCapNotice = false
+        }
+    }
+    LaunchedEffect(isCapped) {
+        if (!isCapped) showCapNotice = false
+    }
+
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveAvailableColor = MaterialTheme.colorScheme.secondaryContainer
+    val blockedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val blockedHatchColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    val capMarkerColor = MaterialTheme.colorScheme.outline
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Row height",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                if (isCapped) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                        ),
+                        modifier = Modifier
+                            .testTag("image_export_row_height_max_badge")
+                            .clickable(role = Role.Button, onClick = onShowLimitInfo),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Max ${safeMaxDp.roundToInt()} dp",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = "Row height limit details",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "${valueDp.roundToInt()} dp",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showCapNotice && isCapped,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+                    .testTag("image_export_row_height_limit_notice")
+                    .clickable(role = Role.Button, onClick = onShowLimitInfo),
+            ) {
+                Text(
+                    text = "Capped at ${safeMaxDp.roundToInt()} dp to stay under %,d px height. Tap for details."
+                        .format(ImageExportLayoutDefaults.MaxTotalHeightPx),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        val rangeSpan = (MAX_IMAGE_EXPORT_ROW_HEIGHT_DP - MIN_IMAGE_EXPORT_ROW_HEIGHT_DP)
+            .coerceAtLeast(1f)
+        val maxFraction = ((safeMaxDp - MIN_IMAGE_EXPORT_ROW_HEIGHT_DP) / rangeSpan)
+            .coerceIn(0f, 1f)
+        val clampedValue = valueDp.coerceIn(MIN_IMAGE_EXPORT_ROW_HEIGHT_DP, safeMaxDp)
+        val sliderState = remember {
+            SliderState(
+                value = clampedValue,
+                trackRange = MIN_IMAGE_EXPORT_ROW_HEIGHT_DP..MAX_IMAGE_EXPORT_ROW_HEIGHT_DP,
+            )
+        }
+        LaunchedEffect(clampedValue) {
+            if (sliderState.value != clampedValue) {
+                sliderState.value = clampedValue
+            }
+        }
+
+        Slider(
+            state = sliderState,
+            onValueChange = { raw ->
+                val snapped = raw.roundToInt().toFloat()
+                if (isCapped && raw > safeMaxDp + 0.25f) {
+                    if (!hitCapInCurrentDrag) {
+                        hitCapInCurrentDrag = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        capNoticeCounter += 1
+                    }
+                    sliderState.value = safeMaxDp
+                    onValueChange(safeMaxDp)
+                } else {
+                    hitCapInCurrentDrag = false
+                    val next = snapped.coerceIn(MIN_IMAGE_EXPORT_ROW_HEIGHT_DP, safeMaxDp)
+                    sliderState.value = next
+                    onValueChange(next)
+                }
+            },
+            onValueChangeFinished = {
+                hitCapInCurrentDrag = false
+                onValueChangeFinished()
+            },
+            track = { state ->
+                val valueFraction = (
+                    (state.value - MIN_IMAGE_EXPORT_ROW_HEIGHT_DP) / rangeSpan
+                    ).coerceIn(0f, maxFraction)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(16.dp),
+                    ) {
+                        val trackHeight = 6.dp.toPx()
+                        val trackTop = (size.height - trackHeight) / 2f
+                        val radius = CornerRadius(trackHeight / 2f)
+                        val valueX = size.width * valueFraction
+                        val capX = size.width * maxFraction
+
+                        // Full background track: grayed-out blocked region beyond cap
+                        drawRoundRect(
+                            color = if (isCapped) blockedTrackColor else inactiveAvailableColor,
+                            topLeft = Offset(0f, trackTop),
+                            size = Size(size.width, trackHeight),
+                            cornerRadius = radius,
+                        )
+                        // Subtle diagonal ticks in the unavailable upper segment
+                        if (isCapped && size.width - capX > 6.dp.toPx()) {
+                            val step = 6.dp.toPx()
+                            var hx = capX + step / 2f
+                            while (hx < size.width - 2.dp.toPx()) {
+                                drawLine(
+                                    color = blockedHatchColor,
+                                    start = Offset(hx, trackTop + trackHeight - 1f),
+                                    end = Offset((hx + 3.dp.toPx()).coerceAtMost(size.width), trackTop + 1f),
+                                    strokeWidth = 1.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                                hx += step
+                            }
+                        }
+                        // Available inactive track up to cap
+                        if (capX > 0f) {
+                            drawRoundRect(
+                                color = inactiveAvailableColor,
+                                topLeft = Offset(0f, trackTop),
+                                size = Size(capX, trackHeight),
+                                cornerRadius = radius,
+                            )
+                        }
+                        // Active track up to thumb
+                        if (valueX > 0f) {
+                            drawRoundRect(
+                                color = activeColor,
+                                topLeft = Offset(0f, trackTop),
+                                size = Size(valueX, trackHeight),
+                                cornerRadius = radius,
+                            )
+                        }
+                        // Crisp limit stop marker at capX
+                        if (isCapped) {
+                            drawLine(
+                                color = capMarkerColor,
+                                start = Offset(capX, trackTop - 3.dp.toPx()),
+                                end = Offset(capX, trackTop + trackHeight + 3.dp.toPx()),
+                                strokeWidth = 1.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.testTag("image_export_row_height_slider"),
+        )
     }
 }
 

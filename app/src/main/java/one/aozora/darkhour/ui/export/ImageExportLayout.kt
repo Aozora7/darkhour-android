@@ -57,7 +57,7 @@ internal data class ImageExportLayout(
     val actogramHeightDp: Float,
     val actogramHeightPx: Int,
     val effectiveRowHeightDp: Float,
-    val isHeightCompacted: Boolean,
+    val maxSelectableRowHeightDp: Float,
     val statsLayout: ImageExportStatsLayout?,
 ) {
     val actogramBottomPx: Int get() = actogramTopPx + actogramHeightPx
@@ -112,13 +112,25 @@ internal fun computeImageExportLayout(
     )
     val bottomPaddingDp = if (content.stats == null) 12f else 0f
 
+    val fixedOverheadDp = headerHeightDp +
+        ActogramMetricsDefaults.AxisHeightDp +
+        8f +
+        bottomPaddingDp +
+        statsOnlyHeightDp
+
+    val maxSelectableRowHeightDp = if (!content.actogramLayout.hasRealData || rowCount <= 0) {
+        MAX_IMAGE_EXPORT_ROW_HEIGHT_DP
+    } else {
+        maxSelectableExportRowHeightDp(
+            rowCount = rowCount,
+            fixedOverheadDp = fixedOverheadDp,
+            density = density,
+        )
+    }
+
     val effectiveRowHeightDp = if (!content.actogramLayout.hasRealData || rowCount <= 0) {
         requestedRowHeightDp
     } else {
-        val fixedOverheadDp = headerHeightDp +
-            ActogramMetricsDefaults.AxisHeightDp +
-            bottomPaddingDp +
-            statsOnlyHeightDp
         val availableForRowsDp =
             (ImageExportLayoutDefaults.MaxTotalHeightPx / density - fixedOverheadDp).coerceAtLeast(1f)
         val rawRowsHeightDp = rowCount * requestedRowHeightDp
@@ -128,7 +140,6 @@ internal fun computeImageExportLayout(
             (availableForRowsDp / rowCount).coerceAtLeast(ImageExportLayoutDefaults.MinCompactRowHeightDp)
         }
     }
-    val isHeightCompacted = effectiveRowHeightDp < requestedRowHeightDp - 0.05f
 
     val actogramHeightDp = if (!content.actogramLayout.hasRealData) {
         ImageExportLayoutDefaults.EmptyActogramHeightDp
@@ -164,9 +175,21 @@ internal fun computeImageExportLayout(
         actogramHeightDp = actogramHeightDp,
         actogramHeightPx = actogramHeightPx,
         effectiveRowHeightDp = effectiveRowHeightDp,
-        isHeightCompacted = isHeightCompacted,
+        maxSelectableRowHeightDp = maxSelectableRowHeightDp,
         statsLayout = statsLayout,
     )
+}
+
+internal fun maxSelectableExportRowHeightDp(
+    rowCount: Int,
+    fixedOverheadDp: Float,
+    density: Float = ImageExportLayoutDefaults.Density,
+): Float {
+    if (rowCount <= 0) return MAX_IMAGE_EXPORT_ROW_HEIGHT_DP
+    val availableForRowsDp =
+        (ImageExportLayoutDefaults.MaxTotalHeightPx / density - fixedOverheadDp).coerceAtLeast(0f)
+    return floor(availableForRowsDp / rowCount)
+        .coerceIn(MIN_IMAGE_EXPORT_ROW_HEIGHT_DP, MAX_IMAGE_EXPORT_ROW_HEIGHT_DP)
 }
 
 internal fun visibleActogramRowsForBand(
