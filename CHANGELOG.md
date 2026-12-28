@@ -3,6 +3,12 @@
 All notable user-facing changes to Dark Hour Android are documented in this file.
 Keep each release section at most 500 characters so it fits Google Play's "What's new" limit.
 
+## 1.5.2
+
+- Redesigned PNG image export as a fullscreen flow with a live preview, dedicated width presets (Narrow, Standard, Wide), capped row-height slider, double-plot toggle, 180-day and 1-year range presets (defaulting to 180 days), and remembered export preferences
+- Collapsed long empty tracking gaps into divider rows in exported actograms
+- Improved data-gap handling in Stats summary averages and broke Yearly tau chart lines across multi-week gaps
+
 ## 1.5.1
 
 - Added PNG image export and sharing in Settings for actograms (with optional circadian forecasts, schedules, and full Stats summary & charts) in your current Light or Dark theme
