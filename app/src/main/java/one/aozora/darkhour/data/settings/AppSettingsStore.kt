@@ -11,7 +11,10 @@ import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.schedule.normalizeScheduleExclusions
 import one.aozora.darkhour.ui.settings.AppSettings
 import one.aozora.darkhour.ui.settings.DayOfWeekHighlightSettings
+import one.aozora.darkhour.ui.settings.ImageExportSettings
 import one.aozora.darkhour.ui.settings.MAX_FORECAST_DAYS
+import one.aozora.darkhour.ui.settings.MAX_IMAGE_EXPORT_ROW_HEIGHT_DP
+import one.aozora.darkhour.ui.settings.MIN_IMAGE_EXPORT_ROW_HEIGHT_DP
 import one.aozora.darkhour.ui.settings.PeriodogramRangeSelection
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -66,6 +69,24 @@ class AppSettingsStore(context: Context) {
                 DAY_HIGHLIGHT_CUSTOM_COLORS_KEY,
                 settings.dayHighlights.customColors.serializeDayHighlightColors(),
             )
+            putFloat(
+                IMAGE_EXPORT_ROW_HEIGHT_DP_KEY,
+                settings.imageExport.rowHeightDp.coerceIn(
+                    MIN_IMAGE_EXPORT_ROW_HEIGHT_DP,
+                    MAX_IMAGE_EXPORT_ROW_HEIGHT_DP,
+                ),
+            )
+            putString(IMAGE_EXPORT_WIDTH_KEY, settings.imageExport.width.name)
+            putBoolean(IMAGE_EXPORT_INCLUDE_STATS_KEY, settings.imageExport.includeStats)
+            settings.imageExport.includeForecast?.let {
+                putBoolean(IMAGE_EXPORT_INCLUDE_FORECAST_KEY, it)
+            } ?: remove(IMAGE_EXPORT_INCLUDE_FORECAST_KEY)
+            settings.imageExport.includeSchedule?.let {
+                putBoolean(IMAGE_EXPORT_INCLUDE_SCHEDULE_KEY, it)
+            } ?: remove(IMAGE_EXPORT_INCLUDE_SCHEDULE_KEY)
+            settings.imageExport.doublePlot?.let {
+                putBoolean(IMAGE_EXPORT_DOUBLE_PLOT_KEY, it)
+            } ?: remove(IMAGE_EXPORT_DOUBLE_PLOT_KEY)
         }
     }
 
@@ -128,6 +149,12 @@ private const val PERIODOGRAM_NEWEST_MONTH_KEY = "stats_periodogram_newest_month
 private const val PERIODOGRAM_OLDEST_MONTH_KEY = "stats_periodogram_oldest_month"
 private const val DAY_HIGHLIGHT_MODE_KEY = "actogram_day_highlight_mode"
 private const val DAY_HIGHLIGHT_CUSTOM_COLORS_KEY = "actogram_day_highlight_custom_colors"
+private const val IMAGE_EXPORT_ROW_HEIGHT_DP_KEY = "image_export_row_height_dp"
+private const val IMAGE_EXPORT_WIDTH_KEY = "image_export_width"
+private const val IMAGE_EXPORT_INCLUDE_STATS_KEY = "image_export_include_stats"
+private const val IMAGE_EXPORT_INCLUDE_FORECAST_KEY = "image_export_include_forecast"
+private const val IMAGE_EXPORT_INCLUDE_SCHEDULE_KEY = "image_export_include_schedule"
+private const val IMAGE_EXPORT_DOUBLE_PLOT_KEY = "image_export_double_plot"
 private const val ROW_HEIGHT_DP_KEY = "actogram_row_height_dp"
 private const val DOUBLE_PLOT_KEY = "actogram_double_plot"
 private const val SHOW_DATE_LABELS_KEY = "actogram_show_date_labels"
@@ -180,6 +207,32 @@ private fun SharedPreferences.readAppSettings(): AppSettings {
                     ?: emptyMap()
             } else {
                 defaults.dayHighlights.customColors
+            },
+        ),
+        imageExport = ImageExportSettings(
+            rowHeightDp = getFloat(
+                IMAGE_EXPORT_ROW_HEIGHT_DP_KEY,
+                defaults.imageExport.rowHeightDp,
+            ).coerceIn(MIN_IMAGE_EXPORT_ROW_HEIGHT_DP, MAX_IMAGE_EXPORT_ROW_HEIGHT_DP),
+            width = getEnum(IMAGE_EXPORT_WIDTH_KEY, defaults.imageExport.width),
+            includeStats = getBoolean(
+                IMAGE_EXPORT_INCLUDE_STATS_KEY,
+                defaults.imageExport.includeStats,
+            ),
+            includeForecast = if (contains(IMAGE_EXPORT_INCLUDE_FORECAST_KEY)) {
+                getBoolean(IMAGE_EXPORT_INCLUDE_FORECAST_KEY, false)
+            } else {
+                defaults.imageExport.includeForecast
+            },
+            includeSchedule = if (contains(IMAGE_EXPORT_INCLUDE_SCHEDULE_KEY)) {
+                getBoolean(IMAGE_EXPORT_INCLUDE_SCHEDULE_KEY, false)
+            } else {
+                defaults.imageExport.includeSchedule
+            },
+            doublePlot = if (contains(IMAGE_EXPORT_DOUBLE_PLOT_KEY)) {
+                getBoolean(IMAGE_EXPORT_DOUBLE_PLOT_KEY, false)
+            } else {
+                defaults.imageExport.doublePlot
             },
         ),
     )

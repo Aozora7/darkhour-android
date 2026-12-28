@@ -1,6 +1,8 @@
 package one.aozora.darkhour.ui.export
 
 import one.aozora.darkhour.ui.actogram.ActogramMetricsDefaults
+import one.aozora.darkhour.ui.settings.MAX_IMAGE_EXPORT_ROW_HEIGHT_DP
+import one.aozora.darkhour.ui.settings.MIN_IMAGE_EXPORT_ROW_HEIGHT_DP
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -54,6 +56,7 @@ internal data class ImageExportLayout(
     val actogramHeightDp: Float,
     val actogramHeightPx: Int,
     val effectiveRowHeightDp: Float,
+    val isHeightCompacted: Boolean,
     val statsLayout: ImageExportStatsLayout?,
 ) {
     val actogramBottomPx: Int get() = actogramTopPx + actogramHeightPx
@@ -84,7 +87,7 @@ internal object ImageExportLayoutDefaults {
 internal fun computeImageExportLayout(
     content: ImageExportContent,
     legendLineCount: Int = 1,
-    widthDp: Float = ImageExportLayoutDefaults.WidthDp,
+    widthDp: Float = content.request.widthDp,
     density: Float = ImageExportLayoutDefaults.Density,
 ): ImageExportLayout {
     val safeLegendLines = legendLineCount.coerceAtLeast(1)
@@ -102,7 +105,10 @@ internal fun computeImageExportLayout(
     } ?: 0f
 
     val rowCount = content.displayedRows.size
-    val requestedRowHeightDp = content.displayOptions.rowHeightDp.coerceIn(12f, 60f)
+    val requestedRowHeightDp = content.displayOptions.rowHeightDp.coerceIn(
+        MIN_IMAGE_EXPORT_ROW_HEIGHT_DP,
+        MAX_IMAGE_EXPORT_ROW_HEIGHT_DP,
+    )
     val bottomPaddingDp = if (content.stats == null) 12f else 0f
 
     val effectiveRowHeightDp = if (!content.actogramLayout.hasRealData || rowCount <= 0) {
@@ -121,6 +127,7 @@ internal fun computeImageExportLayout(
             (availableForRowsDp / rowCount).coerceAtLeast(ImageExportLayoutDefaults.MinCompactRowHeightDp)
         }
     }
+    val isHeightCompacted = effectiveRowHeightDp < requestedRowHeightDp - 0.05f
 
     val actogramHeightDp = if (!content.actogramLayout.hasRealData) {
         ImageExportLayoutDefaults.EmptyActogramHeightDp
@@ -156,6 +163,7 @@ internal fun computeImageExportLayout(
         actogramHeightDp = actogramHeightDp,
         actogramHeightPx = actogramHeightPx,
         effectiveRowHeightDp = effectiveRowHeightDp,
+        isHeightCompacted = isHeightCompacted,
         statsLayout = statsLayout,
     )
 }
@@ -194,9 +202,10 @@ private fun computeStatsLayout(
     val sectionHeaderY = cursorY
     cursorY += 24f
 
-    // 6 summary metric cards arranged on a single compact 6-column row
+    // Summary metric cards: 6 columns on Standard/Wide, 3x2 on Narrow width
     val metricGap = ImageExportLayoutDefaults.MetricGridGapDp
-    val metricCols = stats.metrics.size.coerceIn(1, 6)
+    val maxMetricCols = if (widthDp < 700f) 3 else 6
+    val metricCols = stats.metrics.size.coerceIn(1, maxMetricCols)
     val metricColWidth = (contentWidth - metricGap * (metricCols - 1)) / metricCols
     val metricHeight = ImageExportLayoutDefaults.MetricCardHeightDp
     val metricRects = stats.metrics.indices.map { index ->

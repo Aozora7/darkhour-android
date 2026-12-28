@@ -114,6 +114,8 @@ internal fun buildImageExportContent(
 
     val hideForecastTail = actogramAnalysis.days.count { it.isForecast } > requestedForecastDays
     val exportDisplayOptions = request.displayOptions.copy(
+        rowHeightDp = request.rowHeightDp,
+        doublePlot = request.doublePlot,
         showSchedule = request.includeSchedule,
     )
     val rowHours = actogramRowHours(exportDisplayOptions, actogramAnalysis.globalTau)

@@ -110,7 +110,7 @@ internal suspend fun renderImageExportPng(
     content: ImageExportContent,
     output: OutputStream,
     destination: ImageExportDestination,
-    widthDp: Float = ImageExportLayoutDefaults.WidthDp,
+    widthDp: Float = content.request.widthDp,
     densityScale: Float = ImageExportLayoutDefaults.Density,
     bandHeightPx: Int = ImageExportLayoutDefaults.BandHeightPx,
 ): ImageExportResult {

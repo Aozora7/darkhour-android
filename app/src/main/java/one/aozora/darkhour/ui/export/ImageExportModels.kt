@@ -26,6 +26,9 @@ data class ImageExportRequest(
     val settings: AppSettings,
     val displayOptions: ActogramDisplayOptions,
     val scheduleEntries: List<ScheduleEntry>,
+    val widthDp: Float = ImageExportLayoutDefaults.WidthDp,
+    val rowHeightDp: Float = displayOptions.rowHeightDp,
+    val doublePlot: Boolean = displayOptions.doublePlot,
 )
 
 @Immutable

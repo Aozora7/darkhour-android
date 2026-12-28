@@ -7,6 +7,28 @@ import java.time.YearMonth
 
 const val DEFAULT_DAY_HIGHLIGHT_COLOR: Long = 0xFF20E0B8L
 const val MAX_FORECAST_DAYS: Int = 30
+const val MIN_IMAGE_EXPORT_ROW_HEIGHT_DP: Float = 8f
+const val MAX_IMAGE_EXPORT_ROW_HEIGHT_DP: Float = 40f
+const val DEFAULT_IMAGE_EXPORT_ROW_HEIGHT_DP: Float = 16f
+
+enum class ImageExportWidth(
+    val widthDp: Float,
+    val label: String,
+) {
+    NARROW(600f, "Narrow"),
+    STANDARD(800f, "Standard"),
+    WIDE(1000f, "Wide"),
+}
+
+@Immutable
+data class ImageExportSettings(
+    val rowHeightDp: Float = DEFAULT_IMAGE_EXPORT_ROW_HEIGHT_DP,
+    val width: ImageExportWidth = ImageExportWidth.STANDARD,
+    val includeStats: Boolean = false,
+    val includeForecast: Boolean? = null,
+    val includeSchedule: Boolean? = null,
+    val doublePlot: Boolean? = null,
+)
 
 val DefaultCustomDayHighlightColors: Map<DayOfWeek, Long> = mapOf(
     DayOfWeek.SATURDAY to DEFAULT_DAY_HIGHLIGHT_COLOR,
@@ -58,4 +80,5 @@ data class AppSettings(
     val selectedTauYears: Set<Int>? = null,
     val periodogramRange: PeriodogramRangeSelection = PeriodogramRangeSelection(),
     val dayHighlights: DayOfWeekHighlightSettings = DayOfWeekHighlightSettings(),
+    val imageExport: ImageExportSettings = ImageExportSettings(),
 )
