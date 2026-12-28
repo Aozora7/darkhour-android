@@ -3,6 +3,12 @@
 All notable user-facing changes to Dark Hour Android are documented in this file.
 Keep each release section at most 500 characters so it fits Google Play's "What's new" limit.
 
+## 1.5.1
+
+- Added PNG image export and sharing in Settings for actograms (with optional circadian forecasts, schedules, and full Stats summary & charts) in your current Light or Dark theme
+- Fixed Experimental circadian model forecast date alignment after trailing non-anchor sleeps
+- Updated the app icon
+
 ## 1.5.0
 
 - Added a new Experimental circadian model in Settings (Analysis -> Circadian model) designed to better track rapid period (tau) shifts, alternating free-running and entrained periods, and irregular sleep without overfitting individual records
