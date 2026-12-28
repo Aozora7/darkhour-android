@@ -15,8 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -25,7 +23,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.ui.theme.DarkHourDarkColors
-import one.aozora.darkhour.ui.theme.DarkHourTheme
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -44,30 +41,14 @@ internal fun TauYearChart(
     val axisRange = remember(nonEmptySeries) {
         tauAxisRange(nonEmptySeries.flatMap { year -> year.points.map { it.tauHours } })
     }
-    val seriesPath = remember { Path() }
-    val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    val titlePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-    }
-    val dashedRefEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
+    val resources = remember { StatsChartDrawResources() }
     var selectedDayOfYear by remember(series) { mutableStateOf<Int?>(null) }
-    val colors = DarkHourTheme.colors
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val referenceColor = labelColor.copy(alpha = 0.45f)
-    val seasonBandColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val tooltipBackgroundColor = colors.chartTooltipBackground
-    val tooltipBorderColor = colors.chartTooltipBorder
-    val tooltipTextColor = colors.chartTooltipText
-    val yearStops = colors.tauYearStops
+    val palette = rememberStatsChartPalette()
 
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = backgroundColor,
+        color = palette.background,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
     ) {
         Canvas(
@@ -88,21 +69,11 @@ internal fun TauYearChart(
         ) {
             drawTauYearContent(
                 nonEmptySeries = nonEmptySeries,
-                axisRange = axisRange,
                 colorYearRange = colorYearRange,
+                palette = palette,
+                resources = resources,
+                axisRange = axisRange,
                 selectedDayOfYear = selectedDayOfYear,
-                gridColor = gridColor,
-                labelColor = labelColor,
-                referenceColor = referenceColor,
-                seasonBandColor = seasonBandColor,
-                tooltipBackgroundColor = tooltipBackgroundColor,
-                tooltipBorderColor = tooltipBorderColor,
-                tooltipTextColor = tooltipTextColor,
-                yearStops = yearStops,
-                seriesPath = seriesPath,
-                textPaint = textPaint,
-                titlePaint = titlePaint,
-                dashedRefEffect = dashedRefEffect,
             )
         }
     }
@@ -110,26 +81,17 @@ internal fun TauYearChart(
 
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauYearContent(
     nonEmptySeries: List<YearlyTauSeries>,
-    axisRange: TauAxisRange = tauAxisRange(nonEmptySeries.flatMap { year -> year.points.map { it.tauHours } }),
     colorYearRange: IntRange,
+    palette: StatsChartPalette,
+    resources: StatsChartDrawResources = StatsChartDrawResources(),
+    axisRange: TauAxisRange = tauAxisRange(nonEmptySeries.flatMap { year -> year.points.map { it.tauHours } }),
     selectedDayOfYear: Int? = null,
-    gridColor: Color,
-    labelColor: Color,
-    referenceColor: Color,
-    seasonBandColor: Color,
-    tooltipBackgroundColor: Color = Color.Transparent,
-    tooltipBorderColor: Color = Color.Transparent,
-    tooltipTextColor: Color = labelColor,
-    yearStops: List<Color>,
-    seriesPath: Path = Path(),
-    textPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG),
-    titlePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-    },
-    dashedRefEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
 ) {
+    val seriesPath = resources.primaryPath
+    val textPaint = resources.textPaint
+    val titlePaint = resources.titlePaint
     if (nonEmptySeries.isEmpty()) {
-        drawCenteredText("Not enough data", labelColor, textPaint)
+        drawCenteredText("Not enough data", palette.label, textPaint)
         return
     }
 
@@ -155,7 +117,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauYearContent
             val bandLeft = x(band.startDay)
             val bandRight = x(band.endDay)
             drawRect(
-                color = seasonBandColor.copy(alpha = 0.22f),
+                color = palette.seasonBand.copy(alpha = 0.22f),
                 topLeft = Offset(bandLeft, top),
                 size = Size((bandRight - bandLeft).coerceAtLeast(1f), bottom - top),
             )
@@ -164,29 +126,29 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauYearContent
 
     for (step in 0..4) {
         val lineY = top + (bottom - top) * step / 4f
-        drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
+        drawLine(palette.grid, Offset(left, lineY), Offset(right, lineY), 1f)
     }
 
     TAU_MONTH_TICKS.forEach { (day, label) ->
         val lineX = x(day)
-        drawLine(gridColor, Offset(lineX, top), Offset(lineX, bottom), 1f)
-        drawBottomLabel(label, lineX, bottom, labelColor.copy(alpha = 0.75f), textPaint)
+        drawLine(palette.grid, Offset(lineX, top), Offset(lineX, bottom), 1f)
+        drawBottomLabel(label, lineX, bottom, palette.label.copy(alpha = 0.75f), textPaint)
     }
 
     if (24.0 in yMin..yMax) {
         val refY = y(24.0)
         drawLine(
-            color = referenceColor,
+            color = palette.tauReference,
             start = Offset(left, refY),
             end = Offset(right, refY),
             strokeWidth = 1.dp.toPx(),
-            pathEffect = dashedRefEffect,
+            pathEffect = resources.dashed8,
         )
-        drawLabelAtEnd("24 h", right, refY, referenceColor, textPaint)
+        drawLabelAtEnd("24 h", right, refY, palette.tauReference, textPaint)
     }
 
     nonEmptySeries.forEach { yearly ->
-        val color = yearGradientColor(yearly.year, minYear, maxYear, yearStops)
+        val color = yearGradientColor(yearly.year, minYear, maxYear, palette.tauYearStops)
         seriesPath.reset()
         yearly.points.forEachIndexed { pointIndex, point ->
             val px = x(point.dayOfYear)
@@ -223,17 +185,17 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTauYearContent
                 right = right,
                 top = top,
                 bottom = bottom,
-                backgroundColor = tooltipBackgroundColor,
-                borderColor = tooltipBorderColor,
-                textColor = tooltipTextColor,
-                yearStops = yearStops,
+                backgroundColor = palette.tooltipBackground,
+                borderColor = palette.tooltipBorder,
+                textColor = palette.tooltipText,
+                yearStops = palette.tauYearStops,
                 titlePaint = titlePaint,
                 rowPaint = textPaint,
             )
         }
     }
 
-    drawAxes(yMin, yMax, left, top, bottom, labelColor, textPaint)
+    drawAxes(yMin, yMax, left, top, bottom, palette.label, textPaint)
 }
 
 internal fun tauDayAtX(

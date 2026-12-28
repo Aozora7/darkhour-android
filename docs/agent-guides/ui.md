@@ -62,12 +62,36 @@ component files; pure calculations and presentation models go in helper files.
 - `StatsComponents.kt` owns reusable headers (`HeaderText`,
   `StatsSectionHeader`), toggles, metric rows/cards, `SleepStagesCard`,
   `SleepEpisodesCard`, yearly tau wrapper, and signed display helpers.
+- `StatsChartStyle.kt` owns shared `StatsChartPalette`,
+  `StatsChartDrawResources`, chart legend item builders, summary metric card
+  assembly (`buildStatsSummaryMetrics`), and stage/episode duration formatters
+  used by both on-screen Compose charts and offscreen PNG export.
 - `PeriodogramChart.kt`, `TauYearChart.kt`, `SleepDurationCharts.kt`,
   `StatsInsightCharts.kt`, and `PeriodogramRangeControl.kt` retain focused
-  chart/control rendering with hoisted `Paint`, `Path`, and `PathEffect`
-  instances (avoid per-frame allocations inside `Canvas`).
+  chart/control rendering with hoisted `StatsChartDrawResources` (avoid
+  per-frame allocations inside `Canvas`).
 - Run circadian calculations through the selected registry algorithm; do not add
   algorithm-specific UI branches to Stats.
+
+### Image Export (`ui/export`)
+
+- `ImageExportModels.kt`: export request, destination, result, and filename
+  helpers.
+- `ImageExportContent.kt`: range filtering, circadian/actogram/stats snapshot
+  assembly reusing `ActogramLayout.scheduleLegendItems()` and
+  `buildStatsSummaryMetrics(...)`.
+- `ImageExportLayout.kt`: header, actogram, and multi-column stats geometry
+  plus band row-visibility math.
+- `ImageExportHeaderRenderer.kt`: export header, actogram legend wrapping,
+  shared `ImageExportTextPaints`, and width-fitting text helper.
+- `ImageExportStatsRenderer.kt`: offscreen stats chrome (metric/stage/episode
+  cards, chart slot frames) and chart dispatch delegating to `ui/stats` draw
+  routines via `StatsChartPalette` and `StatsChartDrawResources`.
+- `ImageExportRenderer.kt`: bounded horizontal-band PNG rendering pipeline and
+  high-level stream/share-file export entry points (`exportImageToStream`,
+  `exportImageToShareFile`).
+- `StreamingPngEncoder.kt` & `ImageExportShare.kt`: scanline RGB PNG encoding
+  and cached `FileProvider` sharing.
 
 ### Schedule
 
@@ -98,8 +122,10 @@ component files; pure calculations and presentation models go in helper files.
   Privacy sections.
 - `DayHighlightSheet.kt` owns the customizable per-day-of-week color picker
   sheet and preview strip for `DayOfWeekHighlightMode.CUSTOM`.
-- `SettingsImportExportSection.kt` owns sleep file import, export, and
-  owned-record deletion UI.
+- `SettingsImportExportSection.kt` owns sleep file import, export, image export
+  triggers, and owned-record deletion UI; `ImageExportDialog.kt` owns the PNG
+  export options dialog; `ExportDateRangeControls.kt` shares the date-range
+  fields, presets, and date picker across both export dialogs.
 - `SettingsComponents.kt` owns reusable controls (full-row `48.dp` toggleable
   switch rows, sliders, segmented controls).
 - `SettingsHelpers.kt` owns pure selection and display helpers.

@@ -10,15 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,12 +24,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.ui.export.DEFAULT_EXPORT_FORECAST_DAYS
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.ZoneOffset
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImageExportDialog(
     startDate: LocalDate,
@@ -69,47 +59,19 @@ internal fun ImageExportDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ImageExportDateField(
-                    label = "Start date",
-                    value = if (startDate == LocalDate.ofEpochDay(0)) "All available" else startDate.toString(),
-                    testTag = "image_export_start_date",
-                    onClick = { pickingStart = true },
+                ExportDateRangeFields(
+                    startDate = startDate,
+                    endDate = endDate,
+                    customDays = customDays,
+                    startDateTestTag = "image_export_start_date",
+                    endDateTestTag = "image_export_end_date",
+                    preset30dTestTag = "image_export_preset_30d",
+                    presetCustomTestTag = "image_export_preset_custom",
+                    presetAllTestTag = "image_export_preset_all",
+                    onPickStartDate = { pickingStart = true },
+                    onPickEndDate = { pickingStart = false },
+                    onRangeChange = onRangeChange,
                 )
-                ImageExportDateField(
-                    label = "End date",
-                    value = endDate.toString(),
-                    testTag = "image_export_end_date",
-                    onClick = { pickingStart = false },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            val today = LocalDate.now(ZoneId.systemDefault())
-                            onRangeChange(today.minusDays(29), today)
-                        },
-                        modifier = Modifier.testTag("image_export_preset_30d"),
-                    ) {
-                        Text("30 days")
-                    }
-                    TextButton(
-                        onClick = {
-                            val today = LocalDate.now(ZoneId.systemDefault())
-                            onRangeChange(today.minusDays(customDays.coerceAtLeast(1).toLong() - 1), today)
-                        },
-                        modifier = Modifier.testTag("image_export_preset_custom"),
-                    ) {
-                        Text("$customDays days")
-                    }
-                    TextButton(
-                        onClick = {
-                            val today = LocalDate.now(ZoneId.systemDefault())
-                            onRangeChange(LocalDate.ofEpochDay(0), today)
-                        },
-                        modifier = Modifier.testTag("image_export_preset_all"),
-                    ) {
-                        Text("All available")
-                    }
-                }
                 ImageExportCheckboxRow(
                     label = "Include stats",
                     checked = includeStats,
@@ -162,66 +124,14 @@ internal fun ImageExportDialog(
     )
 
     pickingStart?.let { isStart ->
-        val selected = if (isStart) {
-            if (startDate == LocalDate.ofEpochDay(0)) endDate.minusDays(29) else startDate
-        } else {
-            endDate
-        }
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = selected.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        ExportRangeDatePickerDialog(
+            pickingStart = isStart,
+            startDate = startDate,
+            endDate = endDate,
+            onRangeChange = onRangeChange,
+            onDismiss = { pickingStart = null },
         )
-        DatePickerDialog(
-            onDismissRequest = { pickingStart = null },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val date = pickerState.selectedDateMillis?.let { millis ->
-                            Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        }
-                        if (date != null) {
-                            if (isStart && !date.isAfter(endDate)) onRangeChange(date, endDate)
-                            if (!isStart && !date.isBefore(startDate)) onRangeChange(startDate, date)
-                        }
-                        pickingStart = null
-                    },
-                ) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pickingStart = null }) {
-                    Text("Cancel")
-                }
-            },
-        ) {
-            DatePicker(state = pickerState)
-        }
     }
-}
-
-@Composable
-private fun ImageExportDateField(
-    label: String,
-    value: String,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = {},
-        readOnly = true,
-        enabled = false,
-        label = { Text(label) },
-        colors = OutlinedTextFieldDefaults.colors(
-            disabledTextColor = MaterialTheme.colorScheme.onSurface,
-            disabledBorderColor = MaterialTheme.colorScheme.outline,
-            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-            .clickable(role = Role.Button, onClick = onClick),
-    )
 }
 
 @Composable

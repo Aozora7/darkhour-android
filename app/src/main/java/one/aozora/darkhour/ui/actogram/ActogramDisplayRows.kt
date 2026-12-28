@@ -170,7 +170,7 @@ private fun ActogramLayout.legendRow(
         date = startTime.atOffset(zoneOffset).toLocalDate(),
     )
 
-private fun ActogramLayout.scheduleLegendItems(): List<ActogramLegendItem> =
+internal fun ActogramLayout.scheduleLegendItems(): List<ActogramLegendItem> =
     rows.asSequence()
         .flatMap { it.schedules.asSequence() }
         .map { schedule ->

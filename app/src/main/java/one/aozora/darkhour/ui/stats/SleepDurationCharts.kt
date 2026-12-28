@@ -1,7 +1,6 @@
 package one.aozora.darkhour.ui.stats
 
 import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +24,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -107,21 +105,14 @@ private fun SleepDurationBarSection(
                 )
             }
         }
-        if (breakdown.hasData && (breakdown.hasStages || breakdown.hasNaps)) {
+        val legendItems = sleepDurationLegendItems(breakdown, colors)
+        if (legendItems.isNotEmpty()) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (breakdown.hasStages) {
-                    ChartLegendSwatch(label = "Deep", color = colors.sleepDeep)
-                    ChartLegendSwatch(label = "REM", color = colors.sleepRem)
-                    ChartLegendSwatch(label = "Light", color = colors.sleepLight)
-                    if (breakdown.hasNaps) {
-                        ChartLegendSwatch(label = "Naps", color = colors.circadianForecast)
-                    }
-                } else if (breakdown.hasNaps) {
-                    ChartLegendSwatch(label = "Main", color = colors.chartTeal)
-                    ChartLegendSwatch(label = "Naps", color = colors.circadianForecast)
+                legendItems.forEach { item ->
+                    ChartLegendSwatch(label = item.label, color = item.color)
                 }
             }
         }
@@ -144,32 +135,13 @@ internal fun SleepDurationBarChart(
     val buckets = breakdown.buckets
     val axisMax = remember(buckets) { sleepDurationBarAxisMax(buckets) }
     var selectedIndex by remember(breakdown) { mutableStateOf<Int?>(null) }
-
-    val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    val titlePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    }
-    val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
-
-    val colors = DarkHourTheme.colors
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val activeLabelColor = MaterialTheme.colorScheme.onSurface
-    val referenceColor = labelColor.copy(alpha = 0.5f)
-    val mainFallbackColor = colors.chartTeal
-    val deepColor = colors.sleepDeep
-    val remColor = colors.sleepRem
-    val lightColor = colors.sleepLight
-    val napColor = colors.circadianForecast
-    val tooltipBackground = colors.chartTooltipBackground
-    val tooltipBorder = colors.chartTooltipBorder
-    val tooltipText = colors.chartTooltipText
+    val resources = remember { StatsChartDrawResources() }
+    val palette = rememberStatsChartPalette()
 
     Surface(
         modifier = modifier.testTag(chartTestTag),
         shape = MaterialTheme.shapes.medium,
-        color = backgroundColor,
+        color = palette.background,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
     ) {
         Canvas(
@@ -191,23 +163,10 @@ internal fun SleepDurationBarChart(
         ) {
             drawSleepDurationBarsContent(
                 breakdown = breakdown,
+                palette = palette,
+                resources = resources,
                 axisMax = axisMax,
                 selectedIndex = selectedIndex,
-                gridColor = gridColor,
-                labelColor = labelColor,
-                activeLabelColor = activeLabelColor,
-                referenceColor = referenceColor,
-                mainFallbackColor = mainFallbackColor,
-                deepColor = deepColor,
-                remColor = remColor,
-                lightColor = lightColor,
-                napColor = napColor,
-                tooltipBackground = tooltipBackground,
-                tooltipBorder = tooltipBorder,
-                tooltipText = tooltipText,
-                textPaint = textPaint,
-                titlePaint = titlePaint,
-                dashedEffect = dashedEffect,
             )
         }
     }
@@ -215,27 +174,16 @@ internal fun SleepDurationBarChart(
 
 internal fun DrawScope.drawSleepDurationBarsContent(
     breakdown: SleepDurationBreakdown,
+    palette: StatsChartPalette,
+    resources: StatsChartDrawResources = StatsChartDrawResources(),
     axisMax: Double = sleepDurationBarAxisMax(breakdown.buckets),
     selectedIndex: Int? = null,
-    gridColor: Color,
-    labelColor: Color,
-    activeLabelColor: Color = labelColor,
-    referenceColor: Color,
-    mainFallbackColor: Color,
-    deepColor: Color,
-    remColor: Color,
-    lightColor: Color,
-    napColor: Color,
-    tooltipBackground: Color = Color.Transparent,
-    tooltipBorder: Color = Color.Transparent,
-    tooltipText: Color = labelColor,
-    textPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG),
-    titlePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD },
-    dashedEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
 ) {
+    val textPaint = resources.textPaint
+    val titlePaint = resources.titlePaint
     val buckets = breakdown.buckets
     if (!breakdown.hasData) {
-        drawCenteredMessage("Not enough data", labelColor, textPaint)
+        drawCenteredMessage("Not enough data", palette.label, textPaint)
         return
     }
 
@@ -253,10 +201,10 @@ internal fun DrawScope.drawSleepDurationBarsContent(
     for (step in 0..gridSteps) {
         val frac = step.toFloat() / gridSteps
         val lineY = bottom - frac * (bottom - top)
-        drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
+        drawLine(palette.grid, Offset(left, lineY), Offset(right, lineY), 1f)
         if (step == 0 || step == gridSteps / 2 || step == gridSteps) {
             val value = axisMax * frac
-            textPaint.color = labelColor.toArgb()
+            textPaint.color = palette.label.toArgb()
             textPaint.textSize = 10.dp.toPx()
             textPaint.textAlign = Paint.Align.RIGHT
             drawContext.canvas.nativeCanvas.drawText(
@@ -272,11 +220,11 @@ internal fun DrawScope.drawSleepDurationBarsContent(
     if (breakdown.overallMeanHours in 0.0..axisMax) {
         val meanY = y(breakdown.overallMeanHours)
         drawLine(
-            color = referenceColor,
+            color = palette.reference,
             start = Offset(left, meanY),
             end = Offset(right, meanY),
             strokeWidth = 1.dp.toPx(),
-            pathEffect = dashedEffect,
+            pathEffect = resources.dashed8,
         )
     }
 
@@ -302,15 +250,15 @@ internal fun DrawScope.drawSleepDurationBarsContent(
             // Deep -> REM -> Light -> Naps (or Main -> Naps when unstaged)
             val segments = if (breakdown.hasStages) {
                 buildList {
-                    if (bucket.deepHours > 0.01) add(bucket.deepHours to deepColor)
-                    if (bucket.remHours > 0.01) add(bucket.remHours to remColor)
-                    if (bucket.lightHours > 0.01) add(bucket.lightHours to lightColor)
-                    if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
+                    if (bucket.deepHours > 0.01) add(bucket.deepHours to palette.sleepDeep)
+                    if (bucket.remHours > 0.01) add(bucket.remHours to palette.sleepRem)
+                    if (bucket.lightHours > 0.01) add(bucket.lightHours to palette.sleepLight)
+                    if (bucket.napHours > 0.01) add(bucket.napHours to palette.forecastAmber)
                 }
             } else {
                 buildList {
-                    if (bucket.mainSleepHours > 0.01) add(bucket.mainSleepHours to mainFallbackColor)
-                    if (bucket.napHours > 0.01) add(bucket.napHours to napColor)
+                    if (bucket.mainSleepHours > 0.01) add(bucket.mainSleepHours to palette.seriesTeal)
+                    if (bucket.napHours > 0.01) add(bucket.napHours to palette.forecastAmber)
                 }
             }
 
@@ -341,7 +289,7 @@ internal fun DrawScope.drawSleepDurationBarsContent(
             }
 
             if (showBarValueLabels) {
-                textPaint.color = labelColor.toArgb()
+                textPaint.color = palette.label.toArgb()
                 textPaint.textSize = valueLabelTextSize
                 textPaint.textAlign = Paint.Align.CENTER
                 drawContext.canvas.nativeCanvas.drawText(
@@ -355,7 +303,7 @@ internal fun DrawScope.drawSleepDurationBarsContent(
 
         // X-axis label
         val xLabel = if (useFullShortLabels) bucket.label else bucket.label.take(1)
-        textPaint.color = (if (isSelected) activeLabelColor else labelColor).toArgb()
+        textPaint.color = (if (isSelected) palette.activeLabel else palette.label).toArgb()
         textPaint.textSize = 10.dp.toPx()
         textPaint.textAlign = Paint.Align.CENTER
         drawContext.canvas.nativeCanvas.drawText(
@@ -381,9 +329,9 @@ internal fun DrawScope.drawSleepDurationBarsContent(
                 left = left,
                 right = right,
                 top = top,
-                backgroundColor = tooltipBackground,
-                borderColor = tooltipBorder,
-                textColor = tooltipText,
+                backgroundColor = palette.tooltipBackground,
+                borderColor = palette.tooltipBorder,
+                textColor = palette.tooltipText,
                 titlePaint = titlePaint,
                 detailPaint = textPaint,
             )

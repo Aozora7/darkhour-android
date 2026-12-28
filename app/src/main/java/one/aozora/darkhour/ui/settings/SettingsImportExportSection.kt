@@ -12,15 +12,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,12 +41,9 @@ import one.aozora.darkhour.ui.LocalScheduleState
 import one.aozora.darkhour.ui.export.ImageExportDestination
 import one.aozora.darkhour.ui.export.ImageExportRequest
 import one.aozora.darkhour.ui.theme.DarkHourTheme
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImportExportSettingsSection(
     healthConnect: HealthConnectState,
@@ -325,7 +317,6 @@ internal fun ImportExportSettingsSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SleepExportDialog(
     startDate: LocalDate,
@@ -345,28 +336,16 @@ private fun SleepExportDialog(
         title = { Text("Export sleep records") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportDateField("Start date", startDate, "export_start_date") { pickingStart = true }
-                ExportDateField("End date", endDate, "export_end_date") { pickingStart = false }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        val today = LocalDate.now(ZoneId.systemDefault())
-                        onRangeChange(today.minusDays(29), today)
-                    }) {
-                        Text("30 days")
-                    }
-                    TextButton(onClick = {
-                        val today = LocalDate.now(ZoneId.systemDefault())
-                        onRangeChange(today.minusDays(customDays.coerceAtLeast(1).toLong() - 1), today)
-                    }) {
-                        Text("$customDays days")
-                    }
-                    TextButton(onClick = {
-                        val today = LocalDate.now(ZoneId.systemDefault())
-                        onRangeChange(LocalDate.ofEpochDay(0), today)
-                    }) {
-                        Text("All available")
-                    }
-                }
+                ExportDateRangeFields(
+                    startDate = startDate,
+                    endDate = endDate,
+                    customDays = customDays,
+                    startDateTestTag = "export_start_date",
+                    endDateTestTag = "export_end_date",
+                    onPickStartDate = { pickingStart = true },
+                    onPickEndDate = { pickingStart = false },
+                    onRangeChange = onRangeChange,
+                )
                 when {
                     isPreparing -> FileOperationProgress("Finding source packages…")
                     preparation == null -> Text("Choose a date range to find records.")
@@ -416,46 +395,14 @@ private fun SleepExportDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
     pickingStart?.let { isStart ->
-        val selected = if (isStart) startDate else endDate
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = selected.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        ExportRangeDatePickerDialog(
+            pickingStart = isStart,
+            startDate = startDate,
+            endDate = endDate,
+            onRangeChange = onRangeChange,
+            onDismiss = { pickingStart = null },
         )
-        DatePickerDialog(
-            onDismissRequest = { pickingStart = null },
-            confirmButton = {
-                TextButton(onClick = {
-                    val date = pickerState.selectedDateMillis?.let { millis ->
-                        Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                    }
-                    if (date != null) {
-                        if (isStart && !date.isAfter(endDate)) onRangeChange(date, endDate)
-                        if (!isStart && !date.isBefore(startDate)) onRangeChange(startDate, date)
-                    }
-                    pickingStart = null
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickingStart = null }) { Text("Cancel") } },
-        ) { DatePicker(state = pickerState) }
     }
-}
-
-@Composable
-private fun ExportDateField(
-    label: String,
-    date: LocalDate,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    OutlinedTextField(
-        value = date.toString(),
-        onValueChange = {},
-        readOnly = true,
-        label = { Text(label) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-            .clickable(onClick = onClick),
-    )
 }
 
 @Composable

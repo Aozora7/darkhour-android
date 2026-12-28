@@ -17,8 +17,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -30,7 +28,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.core.periodogram.PeriodogramPoint
 import one.aozora.darkhour.core.periodogram.PeriodogramResult
-import one.aozora.darkhour.ui.theme.DarkHourTheme
 import kotlin.math.abs
 
 @Composable
@@ -40,30 +37,16 @@ fun PeriodogramChart(
 ) {
     val points = result.trimmedPoints.ifEmpty { result.points }
     var selectedPoint by remember(result) { mutableStateOf<PeriodogramPoint?>(null) }
-    val linePath = remember { Path() }
-    val fillPath = remember { Path() }
-    val labelPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    val dashedLineEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
-    val dashedPeakEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
+    val resources = remember { StatsChartDrawResources() }
     val maxPower = remember(points, result.significanceThreshold) {
         maxOf(points.maxOfOrNull { it.power } ?: 0.0, result.significanceThreshold, 0.01)
     }
-    val colors = DarkHourTheme.colors
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val thresholdColor = colors.chartThreshold
-    val peakColor = colors.circadianForecast
-    val seriesColor = colors.chartTeal
-    val peakDotOuterColor = colors.chartPeakDotOuter
-    val tooltipBackgroundColor = colors.chartTooltipBackground
-    val tooltipBorderColor = colors.chartTooltipBorder
-    val tooltipTextColor = colors.chartTooltipText
+    val palette = rememberStatsChartPalette()
 
     Surface(
         modifier = modifier.testTag("periodogram_chart"),
         shape = MaterialTheme.shapes.medium,
-        color = backgroundColor,
+        color = palette.background,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
     ) {
         Canvas(
@@ -85,23 +68,11 @@ fun PeriodogramChart(
         ) {
             drawPeriodogramContent(
                 result = result,
+                palette = palette,
+                resources = resources,
                 points = points,
                 maxPower = maxPower,
                 selectedPoint = selectedPoint,
-                gridColor = gridColor,
-                labelColor = labelColor,
-                thresholdColor = thresholdColor,
-                peakColor = peakColor,
-                seriesColor = seriesColor,
-                peakDotOuterColor = peakDotOuterColor,
-                tooltipBackgroundColor = tooltipBackgroundColor,
-                tooltipBorderColor = tooltipBorderColor,
-                tooltipTextColor = tooltipTextColor,
-                linePath = linePath,
-                fillPath = fillPath,
-                labelPaint = labelPaint,
-                dashedLineEffect = dashedLineEffect,
-                dashedPeakEffect = dashedPeakEffect,
             )
         }
     }
@@ -109,26 +80,17 @@ fun PeriodogramChart(
 
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPeriodogramContent(
     result: PeriodogramResult,
+    palette: StatsChartPalette,
+    resources: StatsChartDrawResources = StatsChartDrawResources(),
     points: List<PeriodogramPoint> = result.trimmedPoints.ifEmpty { result.points },
     maxPower: Double = maxOf(points.maxOfOrNull { it.power } ?: 0.0, result.significanceThreshold, 0.01),
     selectedPoint: PeriodogramPoint? = null,
-    gridColor: Color,
-    labelColor: Color,
-    thresholdColor: Color,
-    peakColor: Color,
-    seriesColor: Color,
-    peakDotOuterColor: Color,
-    tooltipBackgroundColor: Color = Color.Transparent,
-    tooltipBorderColor: Color = Color.Transparent,
-    tooltipTextColor: Color = labelColor,
-    linePath: Path = Path(),
-    fillPath: Path = Path(),
-    labelPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG),
-    dashedLineEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f),
-    dashedPeakEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
 ) {
+    val linePath = resources.primaryPath
+    val fillPath = resources.primaryFillPath
+    val labelPaint = resources.textPaint
     if (points.isEmpty()) {
-        drawCenteredText("Not enough data", labelColor, labelPaint)
+        drawCenteredText("Not enough data", palette.label, labelPaint)
         return
     }
 
@@ -148,7 +110,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPeriodogramCon
     // Grid lines
     for (step in 0..4) {
         val lineY = top + (bottom - top) * step / 4f
-        drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
+        drawLine(palette.grid, Offset(left, lineY), Offset(right, lineY), 1f)
     }
 
     val peakX = x(result.peakPeriod)
@@ -157,37 +119,37 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPeriodogramCon
     if (24.0 in minPeriod..maxPeriod) {
         val refX = x(24.0)
         drawLine(
-            color = labelColor.copy(alpha = 0.25f),
+            color = palette.label.copy(alpha = 0.25f),
             start = Offset(refX, top),
             end = Offset(refX, bottom),
             strokeWidth = 1.dp.toPx(),
-            pathEffect = dashedLineEffect,
+            pathEffect = resources.dashed10,
         )
         if (abs(peakX - refX) >= 36.dp.toPx()) {
-            drawTopLabel("24h", refX, top, labelColor.copy(alpha = 0.6f), labelPaint)
+            drawTopLabel("24h", refX, top, palette.label.copy(alpha = 0.6f), labelPaint)
         }
     }
 
     // Peak period vertical line
     drawLine(
-        color = peakColor.copy(alpha = 0.5f),
+        color = palette.forecastAmber.copy(alpha = 0.5f),
         start = Offset(peakX, top),
         end = Offset(peakX, bottom),
         strokeWidth = 1.2.dp.toPx(),
-        pathEffect = dashedPeakEffect,
+        pathEffect = resources.dashed8,
     )
-    drawTopLabel("%.2fh".format(result.peakPeriod), peakX, top, peakColor, labelPaint)
+    drawTopLabel("%.2fh".format(result.peakPeriod), peakX, top, palette.forecastAmber, labelPaint)
 
     // Significance threshold
     val thresholdY = y(result.significanceThreshold)
     drawLine(
-        color = thresholdColor.copy(alpha = 0.7f),
+        color = palette.threshold.copy(alpha = 0.7f),
         start = Offset(left, thresholdY),
         end = Offset(right, thresholdY),
         strokeWidth = 1.2.dp.toPx(),
-        pathEffect = dashedLineEffect,
+        pathEffect = resources.dashed10,
     )
-    drawLabelAtEnd("p<0.01", right, thresholdY, thresholdColor.copy(alpha = 0.8f), labelPaint)
+    drawLabelAtEnd("p<0.01", right, thresholdY, palette.threshold.copy(alpha = 0.8f), labelPaint)
 
     // Main path and fill
     linePath.reset()
@@ -212,7 +174,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPeriodogramCon
     drawPath(
         path = fillPath,
         brush = Brush.verticalGradient(
-            colors = listOf(seriesColor.copy(alpha = 0.25f), Color.Transparent),
+            colors = listOf(palette.seriesTeal.copy(alpha = 0.25f), Color.Transparent),
             startY = top,
             endY = bottom,
         ),
@@ -220,13 +182,13 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPeriodogramCon
 
     drawPath(
         path = linePath,
-        color = seriesColor,
+        color = palette.seriesTeal,
         style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
     )
 
     // Peak dot
-    drawCircle(peakDotOuterColor, radius = 4.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
-    drawCircle(seriesColor, radius = 2.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
+    drawCircle(palette.peakDotOuter, radius = 4.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
+    drawCircle(palette.seriesTeal, radius = 2.dp.toPx(), center = Offset(peakX, y(result.peakPower)))
 
     selectedPoint?.let { selected ->
         drawValueIndicator(
@@ -237,15 +199,15 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPeriodogramCon
             right = right,
             top = top,
             bottom = bottom,
-            seriesColor = seriesColor,
-            tooltipTextColor = tooltipTextColor,
-            tooltipBackgroundColor = tooltipBackgroundColor,
-            tooltipBorderColor = tooltipBorderColor,
+            seriesColor = palette.seriesTeal,
+            tooltipTextColor = palette.tooltipText,
+            tooltipBackgroundColor = palette.tooltipBackground,
+            tooltipBorderColor = palette.tooltipBorder,
             paint = labelPaint,
         )
     }
 
-    drawAxesDetails(minPeriod, maxPeriod, maxPower, left, right, top, bottom, labelColor, labelPaint)
+    drawAxesDetails(minPeriod, maxPeriod, maxPower, left, right, top, bottom, palette.label, labelPaint)
 }
 
 internal suspend fun PointerInputScope.observeChartPresses(

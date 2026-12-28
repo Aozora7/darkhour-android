@@ -214,32 +214,15 @@ fun StatsScreen(
             statsAllRecords == null &&
             healthConnect.statsAllDataError == null
 
-    val tauMetric = Metric(
-        label = "Tau",
-        value = "%.2f h".format(rangedCircadian.tau),
-        detail = signedMinutes(rangedCircadian.dailyDrift * 60.0),
-    )
-    val peakPeriodMetric = Metric(
-        label = "Peak period",
-        value = "%.2f h".format(periodogram.peakPeriod),
-        detail = "Power %.2f".format(periodogram.peakPower),
-    )
-    val sleepPerDayMetric = Metric(
-        label = "Sleep per day",
-        value = metrics.sleepHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-        detail = metrics.daySpan.takeIf { it > 0 }?.let { "Across $it days" } ?: "No data",
-    )
-    val timeInBedMetric = Metric(
-        label = "Time in bed per day",
-        value = metrics.timeInBedHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-        detail = metrics.efficiencyPercent?.let { "$it% efficiency" } ?: "No efficiency",
-    )
-    val cumulativeShiftMetric = Metric(
-        label = "Cumulative shift",
-        value = metrics.cumulativeShiftDays?.let(::signedDays) ?: "—",
-        detail = metrics.daySpan.takeIf { it > 0 }?.let { "Over $it days" } ?: "No data",
-    )
-    val shortSleepMetric = shortSleepMetric(sleepPatternSummary)
+    val summaryMetrics = remember(rangedCircadian, periodogram, metrics, sleepPatternSummary) {
+        buildStatsSummaryMetrics(
+            tauHours = rangedCircadian.tau,
+            dailyDriftHours = rangedCircadian.dailyDrift,
+            periodogram = periodogram,
+            metrics = metrics,
+            patternSummary = sleepPatternSummary,
+        )
+    }
 
     fun selectDataScope(scope: StatsDataScope) {
         if (scope == StatsDataScope.AllAvailable && !providerAvailable) return
@@ -351,12 +334,9 @@ fun StatsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         StatsSectionHeader("Summary")
-                        MetricCard(tauMetric, Modifier.fillMaxWidth())
-                        MetricCard(peakPeriodMetric, Modifier.fillMaxWidth())
-                        MetricCard(sleepPerDayMetric, Modifier.fillMaxWidth())
-                        MetricCard(timeInBedMetric, Modifier.fillMaxWidth())
-                        MetricCard(cumulativeShiftMetric, Modifier.fillMaxWidth())
-                        MetricCard(shortSleepMetric, Modifier.fillMaxWidth())
+                        summaryMetrics.forEach { metric ->
+                            MetricCard(metric, Modifier.fillMaxWidth())
+                        }
                         if (!isAllDataLoading) {
                             sleepStagesSummary?.let { stages ->
                                 SleepStagesCard(stages, Modifier.fillMaxWidth())
@@ -403,9 +383,13 @@ fun StatsScreen(
                     }
 
                     StatsSectionHeader("Summary")
-                    MetricRow(left = tauMetric, right = peakPeriodMetric)
-                    MetricRow(left = sleepPerDayMetric, right = timeInBedMetric)
-                    MetricRow(left = cumulativeShiftMetric, right = shortSleepMetric)
+                    summaryMetrics.chunked(2).forEach { pair ->
+                        if (pair.size == 2) {
+                            MetricRow(left = pair[0], right = pair[1])
+                        } else {
+                            MetricCard(pair[0], Modifier.fillMaxWidth())
+                        }
+                    }
                     if (!isAllDataLoading) {
                         sleepStagesSummary?.let { stages ->
                             SleepStagesCard(
@@ -497,27 +481,4 @@ private fun StatsPinnedHeader(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         )
     }
-}
-
-private fun shortSleepMetric(pattern: SleepPatternSummary?): Metric {
-    if (pattern == null) {
-        return Metric(
-            label = "Short sleep (<6h)",
-            value = "—",
-            detail = "No data",
-        )
-    }
-    val detail = if (
-        pattern.weekdayShortSleepPercent != null &&
-        pattern.weekendShortSleepPercent != null
-    ) {
-        "${pattern.weekdayShortSleepPercent}% wkdy · ${pattern.weekendShortSleepPercent}% wknd"
-    } else {
-        "Across ${pattern.trackedDays} days"
-    }
-    return Metric(
-        label = "Short sleep (<6h)",
-        value = "${pattern.shortSleepPercent}%",
-        detail = detail,
-    )
 }

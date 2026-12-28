@@ -15,6 +15,7 @@ import one.aozora.darkhour.ui.actogram.ActogramLayoutEngine
 import one.aozora.darkhour.ui.actogram.ActogramLegendItem
 import one.aozora.darkhour.ui.actogram.label
 import one.aozora.darkhour.ui.actogram.rowsForDisplay
+import one.aozora.darkhour.ui.actogram.scheduleLegendItems
 import one.aozora.darkhour.ui.actogramForecastDays
 import one.aozora.darkhour.ui.actogramRowHours
 import one.aozora.darkhour.ui.emptyCircadianAnalysis
@@ -25,6 +26,7 @@ import one.aozora.darkhour.ui.stats.SleepDurationBreakdown
 import one.aozora.darkhour.ui.stats.SleepPatternSummary
 import one.aozora.darkhour.ui.stats.SleepStagesSummary
 import one.aozora.darkhour.ui.stats.YearlyTauSeries
+import one.aozora.darkhour.ui.stats.buildStatsSummaryMetrics
 import one.aozora.darkhour.ui.stats.calculateBedtimeHourSleepDuration
 import one.aozora.darkhour.ui.stats.calculateHourlySleepProfile
 import one.aozora.darkhour.ui.stats.calculateMonthlySleepDuration
@@ -33,7 +35,6 @@ import one.aozora.darkhour.ui.stats.calculateSleepStagesSummary
 import one.aozora.darkhour.ui.stats.calculateStatsMetrics
 import one.aozora.darkhour.ui.stats.calculateWeekdaySleepDuration
 import one.aozora.darkhour.ui.stats.calculateYearlyTauSeries
-import one.aozora.darkhour.ui.stats.signedDays
 import one.aozora.darkhour.ui.stats.signedMinutes
 import one.aozora.darkhour.ui.stats.statsCircadianOverrides
 import one.aozora.darkhour.ui.withHiddenActogramForecastTail
@@ -144,16 +145,7 @@ internal fun buildImageExportContent(
     }
 
     val scheduleLegendItems = if (request.includeSchedule) {
-        actogramLayout.rows.asSequence()
-            .flatMap { it.schedules.asSequence() }
-            .map { block ->
-                ActogramLegendItem(
-                    label = block.selection.entry.label.ifBlank { "Schedule" },
-                    color = block.color,
-                )
-            }
-            .distinctBy { it.label to it.color }
-            .toList()
+        actogramLayout.scheduleLegendItems()
     } else {
         emptyList()
     }
@@ -252,33 +244,12 @@ private fun buildImageExportStatsSnapshot(
     val hourlyProfile = calculateHourlySleepProfile(records)
     val bedtimeBreakdown = calculateBedtimeHourSleepDuration(records)
 
-    val metricCards = listOf(
-        Metric(
-            label = "Tau",
-            value = "%.2f h".format(statsAnalysis.globalTau),
-            detail = signedMinutes(statsAnalysis.globalDailyDrift * 60.0),
-        ),
-        Metric(
-            label = "Peak period",
-            value = "%.2f h".format(periodogram.peakPeriod),
-            detail = "Power %.2f".format(periodogram.peakPower),
-        ),
-        Metric(
-            label = "Sleep per day",
-            value = metrics.sleepHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-            detail = metrics.daySpan.takeIf { it > 0 }?.let { "Across $it days" } ?: "No data",
-        ),
-        Metric(
-            label = "Time in bed per day",
-            value = metrics.timeInBedHoursPerDay?.let { "%.1f h".format(it) } ?: "—",
-            detail = metrics.efficiencyPercent?.let { "$it% efficiency" } ?: "No efficiency",
-        ),
-        Metric(
-            label = "Cumulative shift",
-            value = metrics.cumulativeShiftDays?.let(::signedDays) ?: "—",
-            detail = metrics.daySpan.takeIf { it > 0 }?.let { "Over $it days" } ?: "No data",
-        ),
-        exportShortSleepMetric(patternSummary),
+    val metricCards = buildStatsSummaryMetrics(
+        tauHours = statsAnalysis.globalTau,
+        dailyDriftHours = statsAnalysis.globalDailyDrift,
+        periodogram = periodogram,
+        metrics = metrics,
+        patternSummary = patternSummary,
     )
 
     return ImageExportStatsSnapshot(
@@ -291,29 +262,6 @@ private fun buildImageExportStatsSnapshot(
         monthlySleepBreakdown = monthlyBreakdown,
         hourlySleepProfile = hourlyProfile,
         bedtimeSleepBreakdown = bedtimeBreakdown,
-    )
-}
-
-private fun exportShortSleepMetric(pattern: SleepPatternSummary?): Metric {
-    if (pattern == null) {
-        return Metric(
-            label = "Short sleep (<6h)",
-            value = "—",
-            detail = "No data",
-        )
-    }
-    val detail = if (
-        pattern.weekdayShortSleepPercent != null &&
-        pattern.weekendShortSleepPercent != null
-    ) {
-        "${pattern.weekdayShortSleepPercent}% wkdy · ${pattern.weekendShortSleepPercent}% wknd"
-    } else {
-        "Across ${pattern.trackedDays} days"
-    }
-    return Metric(
-        label = "Short sleep (<6h)",
-        value = "${pattern.shortSleepPercent}%",
-        detail = detail,
     )
 }
 

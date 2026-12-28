@@ -1,33 +1,105 @@
 package one.aozora.darkhour.ui.export
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint
-import android.graphics.Typeface
-import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.ui.actogram.ActogramDrawPaints
 import one.aozora.darkhour.ui.actogram.ActogramMetricsDefaults
 import one.aozora.darkhour.ui.actogram.calculateActogramLabelWidthPx
 import one.aozora.darkhour.ui.actogram.drawActogram
 import one.aozora.darkhour.ui.actogram.isTauMode
-import one.aozora.darkhour.ui.stats.drawHourlySleepProfileContent
-import one.aozora.darkhour.ui.stats.drawPeriodogramContent
-import one.aozora.darkhour.ui.stats.drawSleepDurationBarsContent
-import one.aozora.darkhour.ui.stats.drawTauYearContent
-import one.aozora.darkhour.ui.theme.DarkHourColors
+import one.aozora.darkhour.ui.stats.StatsChartDrawResources
+import one.aozora.darkhour.ui.stats.statsChartPalette
 import one.aozora.darkhour.ui.theme.darkHourColorScheme
 import one.aozora.darkhour.ui.theme.darkHourColors
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStream
+
+private const val IMAGE_EXPORT_STREAM_BUFFER_BYTES = 64 * 1024
+
+internal suspend fun exportImageToStream(
+    displayRecords: List<SleepRecord>,
+    analysisRecords: List<SleepRecord>,
+    request: ImageExportRequest,
+    destination: ImageExportDestination,
+    outputStreamProvider: () -> OutputStream,
+): ImageExportResult {
+    val content = withContext(Dispatchers.Default) {
+        buildImageExportContent(
+            displayRecords = displayRecords,
+            analysisRecords = analysisRecords,
+            request = request,
+        )
+    }
+    return withContext(Dispatchers.IO) {
+        outputStreamProvider().use { output ->
+            BufferedOutputStream(output, IMAGE_EXPORT_STREAM_BUFFER_BYTES).use { buffered ->
+                renderImageExportPng(
+                    content = content,
+                    output = buffered,
+                    destination = destination,
+                )
+            }
+        }
+    }
+}
+
+internal data class SharedImageExport(
+    val file: File,
+    val result: ImageExportResult,
+)
+
+internal suspend fun exportImageToShareFile(
+    context: Context,
+    displayRecords: List<SleepRecord>,
+    analysisRecords: List<SleepRecord>,
+    request: ImageExportRequest,
+): SharedImageExport {
+    val content = withContext(Dispatchers.Default) {
+        buildImageExportContent(
+            displayRecords = displayRecords,
+            analysisRecords = analysisRecords,
+            request = request,
+        )
+    }
+    return withContext(Dispatchers.IO) {
+        val fileName = suggestedImageExportFileName(
+            range = request.range,
+            includeStats = request.includeStats,
+        )
+        val target = prepareSharedImageExportFile(context, fileName)
+        try {
+            val rendered = BufferedOutputStream(
+                FileOutputStream(target),
+                IMAGE_EXPORT_STREAM_BUFFER_BYTES,
+            ).use { buffered ->
+                renderImageExportPng(
+                    content = content,
+                    output = buffered,
+                    destination = ImageExportDestination.SHARE,
+                )
+            }
+            SharedImageExport(file = target, result = rendered)
+        } catch (throwable: Throwable) {
+            runCatching { target.delete() }
+            throw throwable
+        }
+    }
+}
 
 /**
  * Renders [ImageExportContent] in bounded horizontal bands into a single reusable offscreen
@@ -44,6 +116,7 @@ internal suspend fun renderImageExportPng(
 ): ImageExportResult {
     val colorScheme = darkHourColorScheme(content.request.darkTheme)
     val colors = darkHourColors(content.request.darkTheme)
+    val statsPalette = statsChartPalette(colorScheme, colors)
     val density = Density(density = densityScale, fontScale = 1f)
     val textPaints = ImageExportTextPaints()
     val actogramPaints = ActogramDrawPaints()
@@ -79,7 +152,7 @@ internal suspend fun renderImageExportPng(
     val bandBitmap = Bitmap.createBitmap(layout.widthPx, actualBandHeight, Bitmap.Config.ARGB_8888)
     val rowPixels = IntArray(layout.widthPx)
     val drawScope = CanvasDrawScope()
-    val chartResources = ChartDrawResources()
+    val chartResources = StatsChartDrawResources(useSansSerif = true)
 
     try {
         StreamingPngEncoder(
@@ -202,11 +275,10 @@ internal suspend fun renderImageExportPng(
                                 heightPx = rect.height * densityScale,
                                 bandTopPx = bandTopPx,
                             ) {
-                                drawStatsChartSlot(
+                                drawExportStatsChart(
                                     kind = slot.kind,
                                     stats = stats,
-                                    colorScheme = colorScheme,
-                                    colors = colors,
+                                    palette = statsPalette,
                                     resources = chartResources,
                                 )
                             }
@@ -246,7 +318,7 @@ private inline fun drawSectionInBand(
     widthPx: Float,
     heightPx: Float,
     bandTopPx: Int,
-    block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit,
+    block: DrawScope.() -> Unit,
 ) {
     val saveCount = androidCanvas.save()
     try {
@@ -261,124 +333,5 @@ private inline fun drawSectionInBand(
         )
     } finally {
         androidCanvas.restoreToCount(saveCount)
-    }
-}
-
-private class ChartDrawResources {
-    val path1 = Path()
-    val path2 = Path()
-    val path3 = Path()
-    val path4 = Path()
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.SANS_SERIF
-    }
-    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-    val dashed10 = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-    val dashed8 = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStatsChartSlot(
-    kind: ExportChartKind,
-    stats: ImageExportStatsSnapshot,
-    colorScheme: ColorScheme,
-    colors: DarkHourColors,
-    resources: ChartDrawResources,
-) {
-    val gridColor = colorScheme.outline.copy(alpha = 0.2f)
-    val labelColor = colorScheme.onSurfaceVariant
-    val referenceColor = labelColor.copy(alpha = 0.5f)
-    when (kind) {
-        ExportChartKind.PERIODOGRAM -> drawPeriodogramContent(
-            result = stats.periodogram,
-            gridColor = gridColor,
-            labelColor = labelColor,
-            thresholdColor = colors.chartThreshold,
-            peakColor = colors.circadianForecast,
-            seriesColor = colors.chartTeal,
-            peakDotOuterColor = colors.chartPeakDotOuter,
-            linePath = resources.path1,
-            fillPath = resources.path2,
-            labelPaint = resources.paint,
-            dashedLineEffect = resources.dashed10,
-            dashedPeakEffect = resources.dashed8,
-        )
-        ExportChartKind.YEARLY_TAU -> {
-            val nonEmpty = stats.yearlyTauSeries.filter { it.points.isNotEmpty() }.sortedByDescending { it.year }
-            val minYear = nonEmpty.minOfOrNull { it.year } ?: 0
-            val maxYear = nonEmpty.maxOfOrNull { it.year } ?: 0
-            drawTauYearContent(
-                nonEmptySeries = nonEmpty,
-                colorYearRange = minYear..maxYear,
-                gridColor = gridColor,
-                labelColor = labelColor,
-                referenceColor = labelColor.copy(alpha = 0.45f),
-                seasonBandColor = colorScheme.surfaceContainerHigh,
-                yearStops = colors.tauYearStops,
-                seriesPath = resources.path1,
-                textPaint = resources.paint,
-                titlePaint = resources.boldPaint,
-                dashedRefEffect = resources.dashed8,
-            )
-        }
-        ExportChartKind.WEEKDAY_SLEEP -> drawSleepDurationBarsContent(
-            breakdown = stats.weekdaySleepBreakdown,
-            gridColor = gridColor,
-            labelColor = labelColor,
-            referenceColor = referenceColor,
-            mainFallbackColor = colors.chartTeal,
-            deepColor = colors.sleepDeep,
-            remColor = colors.sleepRem,
-            lightColor = colors.sleepLight,
-            napColor = colors.circadianForecast,
-            textPaint = resources.paint,
-            titlePaint = resources.boldPaint,
-            dashedEffect = resources.dashed8,
-        )
-        ExportChartKind.MONTHLY_SLEEP -> drawSleepDurationBarsContent(
-            breakdown = stats.monthlySleepBreakdown,
-            gridColor = gridColor,
-            labelColor = labelColor,
-            referenceColor = referenceColor,
-            mainFallbackColor = colors.chartTeal,
-            deepColor = colors.sleepDeep,
-            remColor = colors.sleepRem,
-            lightColor = colors.sleepLight,
-            napColor = colors.circadianForecast,
-            textPaint = resources.paint,
-            titlePaint = resources.boldPaint,
-            dashedEffect = resources.dashed8,
-        )
-        ExportChartKind.HOURLY_PROFILE -> drawHourlySleepProfileContent(
-            profile = stats.hourlySleepProfile,
-            gridColor = gridColor,
-            labelColor = labelColor,
-            referenceColor = referenceColor,
-            weekdayColor = colors.chartTeal,
-            weekendColor = colors.circadianForecast,
-            dotOuterColor = colors.chartPeakDotOuter,
-            weekdayLine = resources.path1,
-            weekdayFill = resources.path2,
-            weekendLine = resources.path3,
-            weekendFill = resources.path4,
-            dashedEffect = resources.dashed8,
-            textPaint = resources.paint,
-            titlePaint = resources.boldPaint,
-        )
-        ExportChartKind.BEDTIME_SLEEP -> drawSleepDurationBarsContent(
-            breakdown = stats.bedtimeSleepBreakdown,
-            gridColor = gridColor,
-            labelColor = labelColor,
-            referenceColor = referenceColor,
-            mainFallbackColor = colors.chartTeal,
-            deepColor = colors.sleepDeep,
-            remColor = colors.sleepRem,
-            lightColor = colors.sleepLight,
-            napColor = colors.circadianForecast,
-            textPaint = resources.paint,
-            titlePaint = resources.boldPaint,
-            dashedEffect = resources.dashed8,
-        )
     }
 }

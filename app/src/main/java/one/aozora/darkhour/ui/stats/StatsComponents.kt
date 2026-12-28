@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import one.aozora.darkhour.ui.theme.DarkHourTheme
-import kotlin.math.roundToInt
 
 @Composable
 internal fun HeaderText(
@@ -352,15 +351,6 @@ private fun StageSummaryColumn(
     }
 }
 
-private fun formatStageDuration(minutes: Double): String {
-    val totalMin = minutes.roundToInt().coerceAtLeast(0)
-    return if (totalMin >= 90) {
-        "%.1f h".format(minutes / 60.0)
-    } else {
-        "${totalMin}m"
-    }
-}
-
 @Composable
 internal fun SleepEpisodesCard(
     summary: SleepPatternSummary,
@@ -450,7 +440,7 @@ private fun EpisodeSummaryColumn(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         ChartLegendSwatch(label = "$label $percent%", color = color)
         Text(
-            text = "$days ${if (days == 1) "day" else "days"}",
+            text = formatEpisodeDays(days),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

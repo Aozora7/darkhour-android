@@ -1,7 +1,6 @@
 package one.aozora.darkhour.ui.stats
 
 import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -68,16 +66,14 @@ internal fun HourlySleepProfileSection(
                 )
             }
         }
-        if (profile.hasData) {
+        val legendItems = hourlySleepProfileLegendItems(profile, colors)
+        if (legendItems.isNotEmpty()) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (profile.weekdayDays > 0) {
-                    ChartLegendSwatch(label = "Weekdays", color = colors.chartTeal)
-                }
-                if (profile.weekendDays > 0) {
-                    ChartLegendSwatch(label = "Weekends", color = colors.circadianForecast)
+                legendItems.forEach { item ->
+                    ChartLegendSwatch(label = item.label, color = item.color)
                 }
             }
         }
@@ -97,33 +93,13 @@ internal fun HourlySleepProfileChart(
 ) {
     val axisMaxPercent = remember(profile) { hourlyProfileAxisMax(profile) }
     var selectedHour by remember(profile) { mutableStateOf<Int?>(null) }
-
-    val weekdayLine = remember { Path() }
-    val weekdayFill = remember { Path() }
-    val weekendLine = remember { Path() }
-    val weekendFill = remember { Path() }
-    val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
-    val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    val titlePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-    }
-
-    val colors = DarkHourTheme.colors
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainer
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val referenceColor = labelColor.copy(alpha = 0.5f)
-    val weekdayColor = colors.chartTeal
-    val weekendColor = colors.circadianForecast
-    val dotOuterColor = colors.chartPeakDotOuter
-    val tooltipBackground = colors.chartTooltipBackground
-    val tooltipBorder = colors.chartTooltipBorder
-    val tooltipText = colors.chartTooltipText
+    val resources = remember { StatsChartDrawResources() }
+    val palette = rememberStatsChartPalette()
 
     Surface(
         modifier = modifier.testTag("hourly_sleep_profile_chart"),
         shape = MaterialTheme.shapes.medium,
-        color = backgroundColor,
+        color = palette.background,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
     ) {
         Canvas(
@@ -144,24 +120,10 @@ internal fun HourlySleepProfileChart(
         ) {
             drawHourlySleepProfileContent(
                 profile = profile,
+                palette = palette,
+                resources = resources,
                 axisMaxPercent = axisMaxPercent,
                 selectedHour = selectedHour,
-                gridColor = gridColor,
-                labelColor = labelColor,
-                referenceColor = referenceColor,
-                weekdayColor = weekdayColor,
-                weekendColor = weekendColor,
-                dotOuterColor = dotOuterColor,
-                tooltipBackground = tooltipBackground,
-                tooltipBorder = tooltipBorder,
-                tooltipText = tooltipText,
-                weekdayLine = weekdayLine,
-                weekdayFill = weekdayFill,
-                weekendLine = weekendLine,
-                weekendFill = weekendFill,
-                dashedEffect = dashedEffect,
-                textPaint = textPaint,
-                titlePaint = titlePaint,
             )
         }
     }
@@ -169,28 +131,16 @@ internal fun HourlySleepProfileChart(
 
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHourlySleepProfileContent(
     profile: HourlySleepProfile,
+    palette: StatsChartPalette,
+    resources: StatsChartDrawResources = StatsChartDrawResources(),
     axisMaxPercent: Double = hourlyProfileAxisMax(profile),
     selectedHour: Int? = null,
-    gridColor: Color,
-    labelColor: Color,
-    referenceColor: Color,
-    weekdayColor: Color,
-    weekendColor: Color,
-    dotOuterColor: Color,
-    tooltipBackground: Color = Color.Transparent,
-    tooltipBorder: Color = Color.Transparent,
-    tooltipText: Color = labelColor,
-    weekdayLine: Path = Path(),
-    weekdayFill: Path = Path(),
-    weekendLine: Path = Path(),
-    weekendFill: Path = Path(),
-    dashedEffect: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
-    textPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG),
-    titlePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD },
 ) {
+    val textPaint = resources.textPaint
+    val titlePaint = resources.titlePaint
     val points = profile.points
     if (!profile.hasData || points.size < 24) {
-        drawCenteredMessage("Not enough data", labelColor, textPaint)
+        drawCenteredMessage("Not enough data", palette.label, textPaint)
         return
     }
 
@@ -209,10 +159,10 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHourlySleepPro
     for (step in 0..gridSteps) {
         val frac = step.toFloat() / gridSteps
         val lineY = bottom - frac * (bottom - top)
-        drawLine(gridColor, Offset(left, lineY), Offset(right, lineY), 1f)
+        drawLine(palette.grid, Offset(left, lineY), Offset(right, lineY), 1f)
         if (step == 0 || step == gridSteps / 2 || step == gridSteps) {
             val value = (axisMaxPercent * frac).roundToInt()
-            textPaint.color = labelColor.toArgb()
+            textPaint.color = palette.label.toArgb()
             textPaint.textSize = 10.dp.toPx()
             textPaint.textAlign = Paint.Align.RIGHT
             drawContext.canvas.nativeCanvas.drawText(
@@ -228,9 +178,9 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHourlySleepPro
     HOURLY_PROFILE_TICKS.forEach { tick ->
         val lineX = x(tick.toFloat())
         if (tick in 1..23) {
-            drawLine(gridColor, Offset(lineX, top), Offset(lineX, bottom), 1f)
+            drawLine(palette.grid, Offset(lineX, top), Offset(lineX, bottom), 1f)
         }
-        textPaint.color = labelColor.toArgb()
+        textPaint.color = palette.label.toArgb()
         textPaint.textSize = 10.dp.toPx()
         textPaint.textAlign = when (tick) {
             0 -> Paint.Align.LEFT
@@ -249,11 +199,11 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHourlySleepPro
     if (profile.overallMeanPercent in 0.0..axisMaxPercent) {
         val meanY = y(profile.overallMeanPercent)
         drawLine(
-            color = referenceColor,
+            color = palette.reference,
             start = Offset(left, meanY),
             end = Offset(right, meanY),
             strokeWidth = 1.dp.toPx(),
-            pathEffect = dashedEffect,
+            pathEffect = resources.dashed8,
         )
     }
 
@@ -301,30 +251,40 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHourlySleepPro
     }
 
     if (profile.weekendDays > 0) {
-        drawSeries(weekendLine, weekendFill, weekendColor, HourlySleepPoint::weekendPercent)
+        drawSeries(
+            resources.secondaryPath,
+            resources.secondaryFillPath,
+            palette.forecastAmber,
+            HourlySleepPoint::weekendPercent,
+        )
     }
     if (profile.weekdayDays > 0) {
-        drawSeries(weekdayLine, weekdayFill, weekdayColor, HourlySleepPoint::weekdayPercent)
+        drawSeries(
+            resources.primaryPath,
+            resources.primaryFillPath,
+            palette.seriesTeal,
+            HourlySleepPoint::weekdayPercent,
+        )
     }
 
     selectedHour?.let { hour ->
         val point = points.getOrNull(hour) ?: return@let
         val cursorX = x(hour + 0.5f)
         drawLine(
-            color = labelColor.copy(alpha = 0.45f),
+            color = palette.label.copy(alpha = 0.45f),
             start = Offset(cursorX, top),
             end = Offset(cursorX, bottom),
             strokeWidth = 1.dp.toPx(),
         )
         if (profile.weekendDays > 0) {
             val cy = y(point.weekendPercent)
-            drawCircle(dotOuterColor, radius = 5.dp.toPx(), center = Offset(cursorX, cy))
-            drawCircle(weekendColor, radius = 3.dp.toPx(), center = Offset(cursorX, cy))
+            drawCircle(palette.peakDotOuter, radius = 5.dp.toPx(), center = Offset(cursorX, cy))
+            drawCircle(palette.forecastAmber, radius = 3.dp.toPx(), center = Offset(cursorX, cy))
         }
         if (profile.weekdayDays > 0) {
             val cy = y(point.weekdayPercent)
-            drawCircle(dotOuterColor, radius = 5.dp.toPx(), center = Offset(cursorX, cy))
-            drawCircle(weekdayColor, radius = 3.dp.toPx(), center = Offset(cursorX, cy))
+            drawCircle(palette.peakDotOuter, radius = 5.dp.toPx(), center = Offset(cursorX, cy))
+            drawCircle(palette.seriesTeal, radius = 3.dp.toPx(), center = Offset(cursorX, cy))
         }
 
         val title = "%02d:00–%02d:00  (%d%% asleep)".format(
@@ -350,9 +310,9 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHourlySleepPro
             left = left,
             right = right,
             top = top,
-            backgroundColor = tooltipBackground,
-            borderColor = tooltipBorder,
-            textColor = tooltipText,
+            backgroundColor = palette.tooltipBackground,
+            borderColor = palette.tooltipBorder,
+            textColor = palette.tooltipText,
             titlePaint = titlePaint,
             detailPaint = textPaint,
         )
