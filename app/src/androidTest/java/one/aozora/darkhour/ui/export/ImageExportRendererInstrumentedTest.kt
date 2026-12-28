@@ -5,10 +5,12 @@ import android.graphics.BitmapFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.data.SleepExportRange
 import one.aozora.darkhour.ui.DemoData
 import one.aozora.darkhour.ui.actogram.ActogramColorMode
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
+import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
 import org.junit.Assert.assertEquals
@@ -18,8 +20,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 @RunWith(AndroidJUnit4::class)
 class ImageExportRendererInstrumentedTest {
@@ -141,6 +145,67 @@ class ImageExportRendererInstrumentedTest {
             assertTrue((sendIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
         } finally {
             cleanupSharedImageExports(context)
+        }
+    }
+
+    @Test
+    fun rendersGappedHistoryWithCollapsedDividerRowAndStatsIntoValidPng() = runBlocking {
+        fun recordFor(date: LocalDate, id: Long): SleepRecord {
+            val start = date.atTime(23, 0).toInstant(ZoneOffset.UTC)
+            val end = date.plusDays(1).atTime(7, 0).toInstant(ZoneOffset.UTC)
+            return SleepRecord(
+                logId = id,
+                dateOfSleep = date.plusDays(1),
+                startTime = start,
+                endTime = end,
+                startZoneOffset = ZoneOffset.UTC,
+                endZoneOffset = ZoneOffset.UTC,
+                durationMs = 8 * 3_600_000L,
+                durationHours = 8.0,
+                minutesAsleep = 450,
+                minutesAwake = 30,
+                efficiency = 94,
+                isMainSleep = true,
+                sleepScore = 0.85,
+                stages = null,
+                stageData = emptyList(),
+            )
+        }
+
+        val gappedRecords = buildList {
+            for (d in 0L..9L) add(recordFor(LocalDate.of(2026, 1, 1).plusDays(d), d + 1))
+            for (d in 0L..9L) add(recordFor(LocalDate.of(2026, 5, 1).plusDays(d), 100 + d))
+        }
+        val request = ImageExportRequest(
+            range = SleepExportRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 5, 15), zoneId),
+            includeStats = true,
+            includeForecast = false,
+            includeSchedule = true,
+            darkTheme = false,
+            appVersionLabel = "Dark Hour 1.5.1",
+            use24HourTime = true,
+            settings = AppSettings(),
+            displayOptions = ActogramDisplayOptions(doublePlot = true),
+            scheduleEntries = sampleSchedules(),
+        )
+        val content = buildImageExportContent(gappedRecords, gappedRecords, request)
+        assertTrue(content.displayedRows.any { it is ActogramDisplayRow.Gap })
+
+        val out = ByteArrayOutputStream()
+        val result = renderImageExportPng(
+            content = content,
+            output = out,
+            destination = ImageExportDestination.SAVE_FILE,
+            bandHeightPx = 128,
+        )
+        val pngBytes = out.toByteArray()
+        val bitmap = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size)
+        assertNotNull(bitmap)
+        try {
+            assertEquals(result.widthPx, bitmap.width)
+            assertEquals(result.heightPx, bitmap.height)
+        } finally {
+            bitmap.recycle()
         }
     }
 }

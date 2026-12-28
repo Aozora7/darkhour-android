@@ -193,7 +193,9 @@ internal fun captureTopRowAnchor(
     val rawIndex = floor(scrollOffsetPx / rowHeightPx).toInt().coerceIn(0, displayedRows.lastIndex)
     val dataIndex = when (displayedRows[rawIndex]) {
         is ActogramDisplayRow.Data -> rawIndex
-        is ActogramDisplayRow.Legend -> {
+        is ActogramDisplayRow.Legend,
+        is ActogramDisplayRow.Gap,
+        -> {
             (rawIndex..displayedRows.lastIndex).firstOrNull { displayedRows[it] is ActogramDisplayRow.Data }
                 ?: (rawIndex downTo 0).firstOrNull { displayedRows[it] is ActogramDisplayRow.Data }
                 ?: return null

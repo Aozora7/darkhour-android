@@ -1,8 +1,12 @@
 package one.aozora.darkhour.ui.export
 
+import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.data.SleepExportRange
 import one.aozora.darkhour.ui.DemoData
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
+import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
+import one.aozora.darkhour.ui.actogram.ActogramOrder
+import one.aozora.darkhour.ui.actogram.doublePlotNextDataRowOrNull
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
 import org.junit.Assert.assertEquals
@@ -15,6 +19,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 class ImageExportContentAndLayoutTest {
     private val zoneId = ZoneId.of("UTC")
@@ -203,6 +208,96 @@ class ImageExportContentAndLayoutTest {
                 includesStats = true,
                 destination = ImageExportDestination.SAVE_FILE,
             ).summaryText(),
+        )
+    }
+
+    @Test
+    fun collapsesLongEmptyGapsInExportEvenWithSchedulesAndPreservesDoublePlotContext() {
+        val records = buildList {
+            for (dayOffset in 0L..9L) {
+                add(sleepRecordOn(LocalDate.of(2025, 1, 1).plusDays(dayOffset), id = dayOffset + 1))
+            }
+            // 180-day gap
+            for (dayOffset in 0L..9L) {
+                add(sleepRecordOn(LocalDate.of(2025, 7, 10).plusDays(dayOffset), id = 100 + dayOffset))
+            }
+        }
+        val request = demoRequest(
+            startDate = LocalDate.of(2025, 1, 1),
+            endDate = LocalDate.of(2025, 7, 25),
+            includeStats = true,
+            includeForecast = false,
+            includeSchedule = true,
+            displayOptions = ActogramDisplayOptions(
+                rowHeightDp = 22f,
+                doublePlot = true,
+                order = ActogramOrder.NEWEST_FIRST,
+            ),
+        )
+        val content = buildImageExportContent(records, records, request)
+        val gapRows = content.displayedRows.filterIsInstance<ActogramDisplayRow.Gap>()
+        assertEquals(1, gapRows.size)
+        assertTrue("Expected > 100 omitted days, got ${gapRows.single().omittedRowCount}", gapRows.single().omittedRowCount > 100)
+        assertTrue(
+            "Expected collapsed row count well below full calendar span, got ${content.displayedRows.size}",
+            content.displayedRows.size < 40,
+        )
+
+        // Check double-plot boundary behavior around the gap in NEWEST_FIRST order
+        val gapIndex = content.displayedRows.indexOfFirst { it is ActogramDisplayRow.Gap }
+        val rowAboveGap = content.displayedRows[gapIndex - 1]
+        val rowBelowGap = content.displayedRows[gapIndex + 1]
+        assertTrue(rowAboveGap is ActogramDisplayRow.Data)
+        assertTrue(rowBelowGap is ActogramDisplayRow.Data)
+        assertNull(rowBelowGap.doublePlotNextDataRowOrNull(content.displayedRows, gapIndex + 1, ActogramOrder.NEWEST_FIRST))
+        assertNotNull(rowAboveGap.doublePlotNextDataRowOrNull(content.displayedRows, gapIndex - 1, ActogramOrder.NEWEST_FIRST))
+
+        // Row height remains full uncompacted 22dp instead of being crushed by empty gap days
+        val layout = computeImageExportLayout(content)
+        assertEquals(22f, layout.effectiveRowHeightDp, 0.01f)
+    }
+
+    @Test
+    fun keepsShortEmptyGapsUncollapsedInExport() {
+        val records = listOf(
+            sleepRecordOn(LocalDate.of(2026, 3, 1), id = 1),
+            sleepRecordOn(LocalDate.of(2026, 3, 2), id = 2),
+            // 5-day gap (below collapse threshold)
+            sleepRecordOn(LocalDate.of(2026, 3, 8), id = 3),
+            sleepRecordOn(LocalDate.of(2026, 3, 9), id = 4),
+        )
+        val content = buildImageExportContent(
+            displayRecords = records,
+            analysisRecords = records,
+            request = demoRequest(
+                startDate = LocalDate.of(2026, 3, 1),
+                endDate = LocalDate.of(2026, 3, 10),
+                includeForecast = false,
+                includeSchedule = false,
+            ),
+        )
+        assertTrue(content.displayedRows.none { it is ActogramDisplayRow.Gap })
+    }
+
+    private fun sleepRecordOn(date: LocalDate, id: Long): SleepRecord {
+        val start = date.atTime(23, 0).toInstant(ZoneOffset.UTC)
+        val end = date.plusDays(1).atTime(7, 0).toInstant(ZoneOffset.UTC)
+        return SleepRecord(
+            logId = id,
+            dateOfSleep = date.plusDays(1),
+            startTime = start,
+            endTime = end,
+            startZoneOffset = ZoneOffset.UTC,
+            endZoneOffset = ZoneOffset.UTC,
+            durationMs = 8 * 3_600_000L,
+            durationHours = 8.0,
+            minutesAsleep = 450,
+            minutesAwake = 30,
+            efficiency = 94,
+            isMainSleep = true,
+            sleepScore = 0.85,
+            stages = null,
+            stageData = emptyList(),
         )
     }
 }

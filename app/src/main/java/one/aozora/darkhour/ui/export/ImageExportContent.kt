@@ -13,6 +13,7 @@ import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
 import one.aozora.darkhour.ui.actogram.ActogramLayout
 import one.aozora.darkhour.ui.actogram.ActogramLayoutEngine
 import one.aozora.darkhour.ui.actogram.ActogramLegendItem
+import one.aozora.darkhour.ui.actogram.collapseLongEmptyGaps
 import one.aozora.darkhour.ui.actogram.label
 import one.aozora.darkhour.ui.actogram.rowsForDisplay
 import one.aozora.darkhour.ui.actogram.scheduleLegendItems
@@ -134,7 +135,7 @@ internal fun buildImageExportContent(
         order = exportDisplayOptions.order,
         minimumRows = 1,
         includeLegend = false,
-    )
+    ).collapseLongEmptyGaps()
     val displayedLabels = displayedRows.map { row ->
         row.label(
             rowHours = actogramLayout.rowHours,

@@ -1,10 +1,12 @@
 package one.aozora.darkhour.ui.actogram
 
 import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,6 +40,11 @@ internal class ActogramDrawPaints {
     val emptyMessagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
+    val gapLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.SANS_SERIF
+    }
+    val gapLineEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
     val currentTimeCapPath = Path()
 }
 
@@ -96,7 +103,13 @@ internal fun DrawScope.drawActogram(
             val centerY = top + rowHeight / 2f
 
             drawRect(
-                color = if (index % 2 == 0) colors.actogramRowEven else colors.actogramRowOdd,
+                color = if (displayRow is ActogramDisplayRow.Gap) {
+                    colors.actogramBackground
+                } else if (index % 2 == 0) {
+                    colors.actogramRowEven
+                } else {
+                    colors.actogramRowOdd
+                },
                 topLeft = Offset(0f, top),
                 size = Size(size.width, rowHeight),
             )
@@ -180,6 +193,20 @@ internal fun DrawScope.drawActogram(
                         )
                     }
                 }
+                return@forEach
+            }
+
+            if (displayRow is ActogramDisplayRow.Gap) {
+                drawGapDividerRow(
+                    gap = displayRow,
+                    tauMode = tauMode,
+                    left = labelWidth,
+                    plotWidth = plotWidth,
+                    centerY = centerY,
+                    rowHeight = rowHeight,
+                    colors = colors,
+                    paints = paints,
+                )
                 return@forEach
             }
 
@@ -784,6 +811,54 @@ private fun stageColor(level: SleepStageLevel, colors: DarkHourColors): Color = 
 private fun scoreColor(score: Double?, colors: DarkHourColors): Color {
     val value = (score ?: 0.5).coerceIn(0.0, 1.0).toFloat()
     return lerp(colors.sleepScoreLow, colors.sleepScoreHigh, value)
+}
+
+private fun DrawScope.drawGapDividerRow(
+    gap: ActogramDisplayRow.Gap,
+    tauMode: Boolean,
+    left: Float,
+    plotWidth: Float,
+    centerY: Float,
+    rowHeight: Float,
+    colors: DarkHourColors,
+    paints: ActogramDrawPaints,
+) {
+    val right = left + plotWidth
+    drawLine(
+        color = colors.actogramGridMajor.copy(alpha = 0.55f),
+        start = Offset(left, centerY),
+        end = Offset(right, centerY),
+        strokeWidth = 1.dp.toPx(),
+        pathEffect = paints.gapLineEffect,
+    )
+
+    val unit = when {
+        tauMode && gap.omittedRowCount == 1 -> "row"
+        tauMode -> "rows"
+        gap.omittedRowCount == 1 -> "day"
+        else -> "days"
+    }
+    val text = "%,d %s omitted".format(gap.omittedRowCount, unit)
+    paints.gapLabelPaint.color = colors.actogramAxisText.toArgb()
+    paints.gapLabelPaint.textSize = (10.dp).toPx().coerceAtMost(rowHeight * 0.55f)
+    val textWidth = paints.gapLabelPaint.measureText(text)
+    val padX = 10.dp.toPx()
+    val centerX = left + plotWidth / 2f
+    val maskLeft = (centerX - textWidth / 2f - padX).coerceAtLeast(left)
+    val maskWidth = (textWidth + padX * 2f).coerceAtMost(plotWidth)
+    val maskHeight = (rowHeight - 2f).coerceAtLeast(1f)
+    drawRect(
+        color = colors.actogramBackground,
+        topLeft = Offset(maskLeft, centerY - maskHeight / 2f),
+        size = Size(maskWidth, maskHeight),
+    )
+    val baselineOffset = -(paints.gapLabelPaint.ascent() + paints.gapLabelPaint.descent()) / 2f
+    drawContext.canvas.nativeCanvas.drawText(
+        text,
+        centerX,
+        centerY + baselineOffset,
+        paints.gapLabelPaint,
+    )
 }
 
 private fun DrawScope.drawEmptyMessage(textColor: Color, paint: Paint) {
