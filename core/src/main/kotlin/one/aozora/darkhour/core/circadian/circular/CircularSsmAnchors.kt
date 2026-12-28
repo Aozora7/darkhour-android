@@ -22,6 +22,14 @@ import kotlin.math.min
  * cycle index whose `startTime` drifts multiple days past `dateOfSleep`; those
  * fixtures are detected automatically and preserve their `dateOfSleep` indexing.
  */
+internal fun usesRealStartDateIndexing(
+    records: List<SleepRecord>,
+    fallbackOffset: ZoneOffset,
+): Boolean = records.all { record ->
+    val offset = record.startZoneOffset ?: record.endZoneOffset ?: fallbackOffset
+    record.startTime.atOffset(offset).toLocalDate() == record.dateOfSleep
+}
+
 internal fun prepareCircularSsmAnchors(
     records: List<SleepRecord>,
     globalFirstDate: LocalDate,
@@ -29,10 +37,7 @@ internal fun prepareCircularSsmAnchors(
 ): List<CircularSsmAnchor> {
     if (records.isEmpty()) return emptyList()
 
-    val usesRealStartDateIndexing = records.all { record ->
-        val offset = record.startZoneOffset ?: record.endZoneOffset ?: fallbackOffset
-        record.startTime.atOffset(offset).toLocalDate() == record.dateOfSleep
-    }
+    val realStartDate = usesRealStartDateIndexing(records, fallbackOffset)
 
     val anchors = ArrayList<CircularSsmAnchor>(records.size)
     for (record in records) {
@@ -43,7 +48,7 @@ internal fun prepareCircularSsmAnchors(
 
         val anchorDate: LocalDate
         val clockHour: Double
-        if (usesRealStartDateIndexing) {
+        if (realStartDate) {
             val startLocalDate = record.startTime.atOffset(startOffset).toLocalDate()
             val midOffset = if (
                 endOffset != startOffset &&

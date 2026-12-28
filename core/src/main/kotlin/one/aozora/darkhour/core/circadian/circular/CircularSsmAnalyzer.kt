@@ -9,6 +9,7 @@ import one.aozora.darkhour.core.circadian.splitIntoSegments
 import one.aozora.darkhour.core.model.SleepRecord
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 fun analyzeCircadianCircularSsm(
     records: List<SleepRecord>,
@@ -23,12 +24,21 @@ fun analyzeCircadianCircularSsm(
     val fallbackOffset = sorted.first().startZoneOffset ?: sorted.first().endZoneOffset ?: ZoneOffset.UTC
     val globalFirstDate = sorted.first().dateOfSleep
     val recordSegments = splitIntoSegments(sorted)
+    val segmentAnchors = recordSegments.map { segment ->
+        prepareCircularSsmAnchors(segment, globalFirstDate, fallbackOffset)
+    }
+    // Assign forecast days to the latest segment that has enough anchors to be
+    // analyzed, so a trailing isolated record after a gap doesn't drop forecasts.
+    val lastAnalyzableIndex = segmentAnchors.indexOfLast { anchors ->
+        anchors.map(CircularSsmAnchor::dayNumber).distinct().size >= 2
+    }
     val segments = recordSegments.mapIndexedNotNull { index, segment ->
         analyzeSegment(
             records = segment,
+            anchors = segmentAnchors[index],
             globalFirstDate = globalFirstDate,
             fallbackOffset = fallbackOffset,
-            extraDays = if (index == recordSegments.lastIndex) extraDays else 0,
+            extraDays = if (index == lastAnalyzableIndex) extraDays else 0,
             config = config,
             durationSmoothing = durationSmoothing,
         )
@@ -56,20 +66,48 @@ fun analyzeCircadianCircularSsm(
     )
 }
 
+private fun computeLastRecordDay(
+    records: List<SleepRecord>,
+    globalFirstDate: LocalDate,
+    fallbackOffset: ZoneOffset,
+    realStartDate: Boolean,
+): Int {
+    var maxDay = Int.MIN_VALUE
+    if (realStartDate) {
+        for (record in records) {
+            val endOffset = record.endZoneOffset ?: record.startZoneOffset ?: fallbackOffset
+            val endDate = record.endTime.atOffset(endOffset).toLocalDate()
+            val day = ChronoUnit.DAYS.between(globalFirstDate, endDate).toInt()
+            if (day > maxDay) maxDay = day
+        }
+    } else {
+        for (record in records) {
+            val day = ChronoUnit.DAYS.between(globalFirstDate, record.dateOfSleep).toInt()
+            if (day > maxDay) maxDay = day
+        }
+    }
+    return maxDay
+}
+
 private fun analyzeSegment(
     records: List<SleepRecord>,
+    anchors: List<CircularSsmAnchor>,
     globalFirstDate: LocalDate,
     fallbackOffset: ZoneOffset,
     extraDays: Int,
     config: CircularSsmConfig,
     durationSmoothing: DurationSmoothingConfig,
 ): SegmentResult? {
-    val anchors = prepareCircularSsmAnchors(records, globalFirstDate, fallbackOffset)
     val distinctDays = anchors.map(CircularSsmAnchor::dayNumber).distinct()
     if (distinctDays.size < 2) return null
 
     val firstDay = anchors.first().dayNumber
-    val dataEndDay = anchors.last().dayNumber
+    // Extend observed days through the last record's day (not just the last
+    // anchor's) so trailing short/fragmented sleeps stay observed days and
+    // forecasts align with post-data actogram rows.
+    val realStartDate = usesRealStartDateIndexing(records, fallbackOffset)
+    val lastRecordDay = computeLastRecordDay(records, globalFirstDate, fallbackOffset, realStartDate)
+    val dataEndDay = maxOf(anchors.last().dayNumber, lastRecordDay)
     val states = inferCircularSsmSegment(
         anchors = anchors,
         firstDay = firstDay,

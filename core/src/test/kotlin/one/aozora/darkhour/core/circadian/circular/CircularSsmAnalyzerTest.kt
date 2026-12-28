@@ -259,6 +259,134 @@ class CircularSsmAnalyzerTest {
         assertTrue("Expected released drift > 0.75, got $releasedDrift", releasedDrift > 0.75)
     }
 
+    @Test
+    fun startsForecastsAfterTrailingShortSleeps() {
+        // 15 days of full 8h sleeps (anchors), followed by 3 days of short (<4h) biphasic sleeps (non-anchors).
+        val start = LocalDate.parse("2026-12-08")
+        val offset = ZoneOffset.ofHours(2)
+        val records = buildList {
+            for (day in 0 until 15) {
+                val date = start.plusDays(day.toLong())
+                val startInstant = date.atTime(4, 0).toInstant(offset)
+                add(
+                    makeSleepRecord(
+                        logId = 1000L + day,
+                        dateOfSleep = date,
+                        startTime = startInstant,
+                        endTime = startInstant.plus(Duration.ofHours(8)),
+                        durationMs = Duration.ofHours(8).toMillis(),
+                        durationHours = 8.0,
+                        sleepScore = 0.9,
+                        startZoneOffset = offset,
+                        endZoneOffset = offset,
+                    ),
+                )
+            }
+            // Dec 23, Dec 24, Dec 25: short sleeps (<4h) that don't qualify as anchors.
+            for (day in 15 until 18) {
+                val date = start.plusDays(day.toLong())
+                val bout1Start = date.atTime(11, 0).toInstant(offset)
+                val bout2Start = date.atTime(19, 0).toInstant(offset)
+                val shortDuration = Duration.ofMinutes(210)
+                add(
+                    makeSleepRecord(
+                        logId = 2000L + day * 2,
+                        dateOfSleep = date,
+                        startTime = bout1Start,
+                        endTime = bout1Start.plus(shortDuration),
+                        durationMs = shortDuration.toMillis(),
+                        durationHours = 3.5,
+                        sleepScore = 0.6,
+                        startZoneOffset = offset,
+                        endZoneOffset = offset,
+                    ),
+                )
+                add(
+                    makeSleepRecord(
+                        logId = 2001L + day * 2,
+                        dateOfSleep = date,
+                        startTime = bout2Start,
+                        endTime = bout2Start.plus(shortDuration),
+                        durationMs = shortDuration.toMillis(),
+                        durationHours = 3.5,
+                        sleepScore = 0.6,
+                        isMainSleep = false,
+                        startZoneOffset = offset,
+                        endZoneOffset = offset,
+                    ),
+                )
+            }
+        }
+
+        val extraDays = 7
+        val analysis = analyzeCircadianCircularSsm(records, extraDays = extraDays)
+        val observed = analysis.days.filterNot { it.isGap || it.isForecast }
+        val forecast = analysis.days.filter { it.isForecast }
+
+        assertEquals(LocalDate.parse("2026-12-25"), observed.last().date)
+        assertEquals(extraDays, forecast.size)
+        assertEquals(LocalDate.parse("2026-12-26"), forecast.first().date)
+        assertEquals(LocalDate.parse("2027-01-01"), forecast.last().date)
+    }
+
+    @Test
+    fun startsForecastsAfterEndDateWhenFinalSleepCrossesMidnight() {
+        // 15 days of 18:00-02:00 sleep: midpoint is 22:00 on start date, but sleep ends on the next calendar day.
+        val start = LocalDate.parse("2026-12-10")
+        val records = (0 until 15).map { day ->
+            val date = start.plusDays(day.toLong())
+            val startInstant = date.atTime(18, 0).toInstant(ZoneOffset.UTC)
+            makeSleepRecord(
+                logId = 3000L + day,
+                dateOfSleep = date,
+                startTime = startInstant,
+                endTime = startInstant.plus(Duration.ofHours(8)),
+                durationMs = Duration.ofHours(8).toMillis(),
+                durationHours = 8.0,
+                sleepScore = 0.9,
+                startZoneOffset = ZoneOffset.UTC,
+                endZoneOffset = ZoneOffset.UTC,
+            )
+        }
+
+        val extraDays = 5
+        val analysis = analyzeCircadianCircularSsm(records, extraDays = extraDays)
+        val observed = analysis.days.filterNot { it.isGap || it.isForecast }
+        val forecast = analysis.days.filter { it.isForecast }
+
+        // Last sleep starts 2026-12-24 18:00 and ends 2026-12-25 02:00 -> forecast starts 2026-12-26.
+        assertEquals(LocalDate.parse("2026-12-25"), observed.last().date)
+        assertEquals(extraDays, forecast.size)
+        assertEquals(LocalDate.parse("2026-12-26"), forecast.first().date)
+        assertEquals(LocalDate.parse("2026-12-30"), forecast.last().date)
+    }
+
+    @Test
+    fun retainsForecastsWhenTrailingSegmentAfterGapHasTooFewAnchors() {
+        val mainSegment = generateSyntheticRecords(
+            SyntheticOptions(days = 20, tau = 24.5, noise = 0.1, startDate = LocalDate.parse("2026-01-01")),
+        )
+        val isolatedDate = LocalDate.parse("2026-02-15")
+        val isolatedStart = isolatedDate.atTime(2, 0).toInstant(ZoneOffset.UTC)
+        val trailingIsolated = makeSleepRecord(
+            logId = 9000L,
+            dateOfSleep = isolatedDate,
+            startTime = isolatedStart,
+            endTime = isolatedStart.plus(Duration.ofHours(8)),
+            durationMs = Duration.ofHours(8).toMillis(),
+            durationHours = 8.0,
+            sleepScore = 0.9,
+            startZoneOffset = ZoneOffset.UTC,
+            endZoneOffset = ZoneOffset.UTC,
+        )
+
+        val extraDays = 7
+        val analysis = analyzeCircadianCircularSsm(mainSegment + trailingIsolated, extraDays = extraDays)
+        val forecast = analysis.days.filter { it.isForecast }
+
+        assertEquals(extraDays, forecast.size)
+    }
+
     private fun normalize(hour: Double): Double = ((hour % 24.0) + 24.0) % 24.0
 
     private fun circDiff(a: Double, b: Double): Double {
