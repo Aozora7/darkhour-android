@@ -343,6 +343,65 @@ class ImageExportContentAndLayoutTest {
     }
 
     @Test
+    fun previewRowBudgetExpandsToFillViewportAndStatsTruncationOmitsExtraCharts() {
+        // Tall preview viewport with stats off fits more rows than PREVIEW_MIN_ROWS
+        val expandedBudget = computePreviewRowBudget(
+            viewportWidthDp = 360f,
+            viewportHeightDp = 360f,
+            imageWidthDp = 800f,
+            fixedImageHeightDp = 120f,
+            rowHeightDp = 16f,
+            totalRows = 120,
+            hasStatsCut = false,
+        )
+        assertTrue("Expected > 20 rows to fill vertical space, got $expandedBudget", expandedBudget > 20)
+
+        // When all rows fit within the viewport, returns all rows without cutting
+        val allFitBudget = computePreviewRowBudget(
+            viewportWidthDp = 360f,
+            viewportHeightDp = 360f,
+            imageWidthDp = 800f,
+            fixedImageHeightDp = 120f,
+            rowHeightDp = 16f,
+            totalRows = 25,
+            hasStatsCut = false,
+        )
+        assertEquals(25, allFitBudget)
+
+        // Tight viewport with stats on respects PREVIEW_MIN_ROWS floor
+        val compactBudget = computePreviewRowBudget(
+            viewportWidthDp = 360f,
+            viewportHeightDp = 240f,
+            imageWidthDp = 800f,
+            fixedImageHeightDp = 560f,
+            rowHeightDp = 16f,
+            totalRows = 120,
+            hasStatsCut = true,
+        )
+        assertEquals(PREVIEW_MIN_ROWS, compactBudget)
+
+        // Truncating stats layout to 1 chart row leaves 2 visible charts and 4 omitted
+        val content = buildImageExportContent(
+            displayRecords = DemoData.records,
+            analysisRecords = DemoData.records,
+            request = demoRequest(includeStats = true),
+        )
+        val stats = content.stats!!
+        val fullStats = computeImageExportStatsLayout(stats, startTopDp = 0f, widthDp = 800f)
+        val previewStats = computeImageExportStatsLayout(
+            stats,
+            startTopDp = 0f,
+            widthDp = 800f,
+            maxChartRows = PREVIEW_STATS_MAX_CHART_ROWS,
+        )
+        assertEquals(6, fullStats.chartSlots.size)
+        assertEquals(0, fullStats.omittedChartCount)
+        assertEquals(2, previewStats.chartSlots.size)
+        assertEquals(4, previewStats.omittedChartCount)
+        assertTrue(previewStats.bottomDp < fullStats.bottomDp * 0.65f)
+    }
+
+    @Test
     fun selectPreviewSourceRecordsMarksOlderRangesAsEstimated() {
         val loaded = DemoData.records.takeLast(15)
         val oldestLoaded = loaded.minOf { it.startTime.atZone(zoneId).toLocalDate() }

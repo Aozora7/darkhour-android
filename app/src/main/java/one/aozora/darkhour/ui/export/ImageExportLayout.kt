@@ -41,6 +41,7 @@ internal data class ImageExportStatsLayout(
     val stagesCardRect: ExportRectDp?,
     val episodesCardRect: ExportRectDp?,
     val chartSlots: List<ExportChartSlot>,
+    val omittedChartCount: Int = 0,
     val bottomDp: Float,
 )
 
@@ -193,6 +194,7 @@ internal fun computeImageExportStatsLayout(
     stats: ImageExportStatsSnapshot,
     startTopDp: Float,
     widthDp: Float,
+    maxChartRows: Int? = null,
 ): ImageExportStatsLayout {
     val padding = ImageExportLayoutDefaults.OuterPaddingDp
     val gap = ImageExportLayoutDefaults.GridGapDp
@@ -300,7 +302,14 @@ internal fun computeImageExportStatsLayout(
     val chartHeaderHeight = ImageExportLayoutDefaults.ChartHeaderHeightDp
     val chartCanvasHeight = ImageExportLayoutDefaults.ChartCanvasHeightDp
 
-    val chartSlots = chartSpecs.mapIndexed { index, spec ->
+    val visibleSpecs = if (maxChartRows != null) {
+        chartSpecs.take(maxChartRows.coerceAtLeast(0) * 2)
+    } else {
+        chartSpecs
+    }
+    val omittedChartCount = (chartSpecs.size - visibleSpecs.size).coerceAtLeast(0)
+
+    val chartSlots = visibleSpecs.mapIndexed { index, spec ->
         val col = index % 2
         val row = index / 2
         val left = padding + col * (twoColWidth + gap)
@@ -314,8 +323,13 @@ internal fun computeImageExportStatsLayout(
         )
     }
 
-    val chartRows = (chartSpecs.size + 1) / 2
-    cursorY += chartRows * chartCardHeight + (chartRows - 1) * gap + ImageExportLayoutDefaults.OuterPaddingDp
+    val bottomPadding = if (omittedChartCount > 0) 8f else ImageExportLayoutDefaults.OuterPaddingDp
+    if (visibleSpecs.isNotEmpty()) {
+        val chartRows = (visibleSpecs.size + 1) / 2
+        cursorY += chartRows * chartCardHeight + (chartRows - 1) * gap + bottomPadding
+    } else {
+        cursorY += bottomPadding
+    }
 
     return ImageExportStatsLayout(
         sectionTopDp = startTopDp,
@@ -324,6 +338,7 @@ internal fun computeImageExportStatsLayout(
         stagesCardRect = stagesRect,
         episodesCardRect = episodesRect,
         chartSlots = chartSlots,
+        omittedChartCount = omittedChartCount,
         bottomDp = cursorY,
     )
 }
