@@ -13,7 +13,6 @@ import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
 import one.aozora.darkhour.ui.actogram.ActogramLayout
 import one.aozora.darkhour.ui.actogram.ActogramLayoutEngine
 import one.aozora.darkhour.ui.actogram.ActogramLegendItem
-import one.aozora.darkhour.ui.actogram.ActogramTimeScale
 import one.aozora.darkhour.ui.actogram.label
 import one.aozora.darkhour.ui.actogram.rowsForDisplay
 import one.aozora.darkhour.ui.actogramForecastDays
@@ -175,17 +174,10 @@ internal fun buildImageExportContent(
         endDate = effectiveEndDate,
         useIsoDateTime = request.settings.useIsoDateTime,
     )
-    val metaParts = buildList {
-        val count = rangedDisplayRecords.size
-        add(if (count == 1) "1 sleep" else "$count sleeps")
-        add(algorithmDisplayLabel(algorithm.id))
-        when (exportDisplayOptions.timeScale) {
-            ActogramTimeScale.HOURS_24 -> add("24h")
-            ActogramTimeScale.CIRCADIAN_TAU -> add("Tau %.2fh".format(actogramLayout.rowHours))
-            ActogramTimeScale.CUSTOM -> add("Custom %.1fh".format(actogramLayout.rowHours))
-        }
-        if (exportDisplayOptions.doublePlot) add("Double plot")
-        if (!request.settings.includeNaps) add("Main sleep only")
+    val recordCountLabel = if (rangedDisplayRecords.size == 1) {
+        "1 sleep"
+    } else {
+        "${rangedDisplayRecords.size} sleeps"
     }
     val tauLabel = if (rangedAnalysisRecords.isNotEmpty()) {
         val tau = actogramAnalysis.globalTau
@@ -208,7 +200,7 @@ internal fun buildImageExportContent(
         scheduleLegendItems = scheduleLegendItems,
         hasForecastOverlays = hasForecastOverlays,
         headerDateRangeLabel = dateRangeLabel,
-        headerMetaLabel = metaParts.joinToString(" · "),
+        headerMetaLabel = recordCountLabel,
         headerTauLabel = tauLabel,
         stats = statsSnapshot,
     )
@@ -345,9 +337,4 @@ private fun formatExportDateRange(
     } else {
         "$formattedStart – $formattedEnd"
     }
-}
-
-private fun algorithmDisplayLabel(algorithmId: String): String = when (algorithmId) {
-    CircadianAlgorithmRegistry.CIRCULAR_SSM_ID -> "Experimental model"
-    else -> "Classic model"
 }

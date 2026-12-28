@@ -44,7 +44,7 @@ internal suspend fun renderImageExportPng(
 ): ImageExportResult {
     val colorScheme = darkHourColorScheme(content.request.darkTheme)
     val colors = darkHourColors(content.request.darkTheme)
-    val density = Density(densityScale)
+    val density = Density(density = densityScale, fontScale = 1f)
     val textPaints = ImageExportTextPaints()
     val actogramPaints = ActogramDrawPaints()
 
@@ -269,8 +269,12 @@ private class ChartDrawResources {
     val path2 = Path()
     val path3 = Path()
     val path4 = Path()
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.SANS_SERIF
+    }
+    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
     val dashed10 = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
     val dashed8 = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 }

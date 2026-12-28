@@ -124,6 +124,7 @@ enum class HealthConnectFileOperation {
     IDLE,
     PREPARING_EXPORT,
     EXPORTING,
+    EXPORTING_IMAGE,
     IMPORTING,
     DELETING,
 }

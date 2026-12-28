@@ -35,7 +35,13 @@ import one.aozora.darkhour.data.shouldOfferHealthConnectSetup
 import one.aozora.darkhour.data.settings.AppSettingsStore
 import one.aozora.darkhour.ui.DarkHourApp
 import one.aozora.darkhour.ui.DemoData
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
+import one.aozora.darkhour.ui.export.buildShareImageIntent
+import one.aozora.darkhour.ui.export.cleanupSharedImageExports
+import one.aozora.darkhour.ui.export.suggestedImageExportFileName
 import one.aozora.darkhour.ui.theme.DarkHourTheme
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var healthConnect: HealthConnectDataController
@@ -44,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var pendingSleepWriteAction: SleepWriteAction? = null
     private var pendingSleepExportRange: SleepExportRange? = null
     private var pendingSleepExportPackages: Set<String>? = null
+    private var pendingImageExportRequest: ImageExportRequest? = null
+    private var pendingImageExportDestination: ImageExportDestination? = null
     private var lastHealthPermissionRequest: PendingHealthPermissionRequest? = null
     private var resumePermissionRequestAfterSetup: PendingHealthPermissionRequest? = null
     private val sleepFileDecoderRegistry = SleepFileDecoderRegistry()
@@ -83,9 +91,20 @@ class MainActivity : ComponentActivity() {
             lastHealthPermissionRequest = null
             val exportRange = pendingSleepExportRange
             pendingSleepExportRange = null
+            val imageRequest = pendingImageExportRequest
+            val imageDestination = pendingImageExportDestination
+            pendingImageExportRequest = null
+            pendingImageExportDestination = null
             if (exportRange != null) {
                 if (granted.containsAll(healthConnect.exportPermissions())) {
                     healthConnect.prepareSleepExport(exportRange)
+                } else {
+                    healthConnect.reportSleepExportPermissionDenied()
+                }
+            }
+            if (imageRequest != null && imageDestination != null) {
+                if (granted.containsAll(healthConnect.exportPermissions())) {
+                    executeImageExport(imageRequest, imageDestination)
                 } else {
                     healthConnect.reportSleepExportPermissionDenied()
                 }
@@ -135,9 +154,26 @@ class MainActivity : ComponentActivity() {
             healthConnect.cancelSleepExport()
         }
     }
+    private val createImageExport = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png"),
+    ) { uri ->
+        val request = pendingImageExportRequest
+        pendingImageExportRequest = null
+        pendingImageExportDestination = null
+        if (uri != null && request != null && ::healthConnect.isInitialized) {
+            healthConnect.exportImageToUri(
+                uri = uri,
+                request = request,
+                demoRecords = if (BuildConfig.USE_DEMO_DATA) DemoData.records else null,
+            )
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            cleanupSharedImageExports(applicationContext)
+        }
         appSettings = AppSettingsStore(this)
         val startupSettings = appSettings.read()
         val startupDisplayOptions = appSettings.readDisplayOptions()
@@ -270,6 +306,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onCancelSleepExport = healthConnect::cancelSleepExport,
+                    onExportImage = ::beginImageExport,
                 )
             }
         }
@@ -372,6 +409,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun beginImageExport(
+        request: ImageExportRequest,
+        destination: ImageExportDestination,
+    ) {
+        if (!::healthConnect.isInitialized) return
+        if (BuildConfig.USE_DEMO_DATA) {
+            executeImageExport(request, destination)
+            return
+        }
+        if (!healthConnect.isProviderAvailable) return
+        lifecycleScope.launch {
+            val permissions = healthConnect.exportPermissions()
+            if (healthConnect.hasPermissions(permissions)) {
+                executeImageExport(request, destination)
+            } else {
+                pendingImageExportRequest = request
+                pendingImageExportDestination = destination
+                launchHealthConnectPermissions(permissions)
+            }
+        }
+    }
+
+    private fun executeImageExport(
+        request: ImageExportRequest,
+        destination: ImageExportDestination,
+    ) {
+        when (destination) {
+            ImageExportDestination.SAVE_FILE -> {
+                pendingImageExportRequest = request
+                pendingImageExportDestination = destination
+                val suggestedName = suggestedImageExportFileName(
+                    range = request.range,
+                    includeStats = request.includeStats,
+                )
+                createImageExport.launch(suggestedName)
+            }
+            ImageExportDestination.SHARE -> {
+                healthConnect.exportImageForShare(
+                    request = request,
+                    demoRecords = if (BuildConfig.USE_DEMO_DATA) DemoData.records else null,
+                    onReadyToShare = ::launchShareImageIntent,
+                )
+            }
+        }
+    }
+
+    private fun launchShareImageIntent(file: File) {
+        runCatching {
+            startActivity(buildShareImageIntent(this, file))
+        }
+    }
+
     private fun launchHealthConnectPermissions() {
         launchHealthConnectPermissions(healthConnect.requiredPermissions())
     }
@@ -414,7 +503,11 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             lastHealthPermissionRequest = null
             when (request.kind) {
-                HealthPermissionRequestKind.GENERAL -> pendingSleepExportRange = null
+                HealthPermissionRequestKind.GENERAL -> {
+                    pendingSleepExportRange = null
+                    pendingImageExportRequest = null
+                    pendingImageExportDestination = null
+                }
                 HealthPermissionRequestKind.HISTORY -> Unit
                 HealthPermissionRequestKind.FILE_IMPORT_READ,
                 HealthPermissionRequestKind.FILE_IMPORT_HISTORY -> {

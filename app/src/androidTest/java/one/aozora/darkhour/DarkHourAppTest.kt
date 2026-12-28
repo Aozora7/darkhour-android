@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
 import one.aozora.darkhour.ui.DarkHourApp
 import one.aozora.darkhour.ui.DemoData
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
 import one.aozora.darkhour.ui.theme.DarkHourTheme
 import one.aozora.darkhour.ui.settings.AppSettings
 import one.aozora.darkhour.ui.settings.DEFAULT_DAY_HIGHLIGHT_COLOR
@@ -573,14 +576,56 @@ class DarkHourAppTest {
         composeRule.onNodeWithTag("import_sleep_files").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("delete_imported_records").assertIsDisplayed().assertIsNotEnabled()
 
+        composeRule.onNodeWithTag("export_image").performScrollTo().assertIsDisplayed().assertIsEnabled()
         val formats = composeRule.onNodeWithTag("supported_import_formats").fetchSemanticsNode().boundsInRoot
         val import = composeRule.onNodeWithTag("import_sleep_files").fetchSemanticsNode().boundsInRoot
         val export = composeRule.onNodeWithTag("export_sleep_records").fetchSemanticsNode().boundsInRoot
         val delete = composeRule.onNodeWithTag("delete_imported_records").fetchSemanticsNode().boundsInRoot
+        val image = composeRule.onNodeWithTag("export_image").fetchSemanticsNode().boundsInRoot
         composeRule.runOnIdle {
             assertTrue(formats.top == import.top)
             assertTrue(export.top == delete.top)
             assertTrue(export.top > formats.bottom)
+            assertTrue(image.top > export.bottom)
+        }
+    }
+
+    @Test
+    fun imageExportDialogSubmitsSelectedOptionsForSaveAndShare() {
+        var lastRequest: ImageExportRequest? = null
+        var lastDestination: ImageExportDestination? = null
+        composeRule.setContent {
+            DarkHourTheme {
+                DarkHourApp(
+                    records = DemoData.records,
+                    onExportImage = { request, destination ->
+                        lastRequest = request
+                        lastDestination = destination
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("destination_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("export_image").performScrollTo().performClick()
+        composeRule.onNodeWithTag("image_export_include_stats").performClick()
+        composeRule.onNodeWithTag("image_export_include_forecast").performClick()
+        composeRule.onNodeWithTag("save_image_export").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(ImageExportDestination.SAVE_FILE, lastDestination)
+            assertTrue(lastRequest?.includeStats == true)
+            assertTrue(lastRequest?.includeForecast == false)
+            assertTrue(lastRequest?.includeSchedule == true)
+        }
+
+        composeRule.onNodeWithTag("export_image").performScrollTo().performClick()
+        composeRule.onNodeWithTag("share_image_export").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(ImageExportDestination.SHARE, lastDestination)
+            assertTrue(lastRequest?.includeStats == false)
         }
     }
 

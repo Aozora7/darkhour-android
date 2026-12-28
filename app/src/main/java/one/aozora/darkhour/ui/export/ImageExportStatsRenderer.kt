@@ -34,12 +34,14 @@ internal sealed interface ExportLegendEntry {
 }
 
 internal class ImageExportTextPaints {
-    val regular = Paint(Paint.ANTI_ALIAS_FLAG)
+    val regular = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.SANS_SERIF
+    }
     val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     val tabularBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         fontFeatureSettings = "tnum"
     }
 }
@@ -378,23 +380,63 @@ private fun DrawScope.drawMetricCard(
         containerColor = colorScheme.surfaceContainerHigh,
         borderColor = colorScheme.outline.copy(alpha = 0.14f),
     )
-    val leftPx = (rect.left + 14f).dp.toPx()
-    val topPx = (rect.top + 14f).dp.toPx()
+    val padX = 10.dp.toPx()
+    val leftPx = rect.left.dp.toPx() + padX
+    val maxTextWidthPx = (rect.width.dp.toPx() - padX * 2f).coerceAtLeast(1f)
+    val topPx = (rect.top + 12f).dp.toPx()
 
     paints.regular.color = colorScheme.onSurfaceVariant.toArgb()
-    paints.regular.textSize = 11.dp.toPx()
     paints.regular.textAlign = Paint.Align.LEFT
-    drawContext.canvas.nativeCanvas.drawText(metric.label, leftPx, topPx + 10.dp.toPx(), paints.regular)
+    drawTextFitWidth(
+        text = metric.label,
+        x = leftPx,
+        y = topPx + 9.dp.toPx(),
+        maxWidthPx = maxTextWidthPx,
+        baseTextSizePx = 10.dp.toPx(),
+        minTextSizePx = 7.5.dp.toPx(),
+        paint = paints.regular,
+    )
 
     paints.tabularBold.color = colorScheme.onSurface.toArgb()
-    paints.tabularBold.textSize = 20.dp.toPx()
     paints.tabularBold.textAlign = Paint.Align.LEFT
-    drawContext.canvas.nativeCanvas.drawText(metric.value, leftPx, topPx + 35.dp.toPx(), paints.tabularBold)
+    drawTextFitWidth(
+        text = metric.value,
+        x = leftPx,
+        y = topPx + 32.dp.toPx(),
+        maxWidthPx = maxTextWidthPx,
+        baseTextSizePx = 17.dp.toPx(),
+        minTextSizePx = 12.dp.toPx(),
+        paint = paints.tabularBold,
+    )
 
     paints.regular.color = colorScheme.onSurfaceVariant.toArgb()
-    paints.regular.textSize = 10.5.dp.toPx()
     paints.regular.textAlign = Paint.Align.LEFT
-    drawContext.canvas.nativeCanvas.drawText(metric.detail, leftPx, topPx + 53.dp.toPx(), paints.regular)
+    drawTextFitWidth(
+        text = metric.detail,
+        x = leftPx,
+        y = topPx + 49.dp.toPx(),
+        maxWidthPx = maxTextWidthPx,
+        baseTextSizePx = 9.5.dp.toPx(),
+        minTextSizePx = 7.5.dp.toPx(),
+        paint = paints.regular,
+    )
+}
+
+private fun DrawScope.drawTextFitWidth(
+    text: String,
+    x: Float,
+    y: Float,
+    maxWidthPx: Float,
+    baseTextSizePx: Float,
+    minTextSizePx: Float,
+    paint: Paint,
+) {
+    paint.textSize = baseTextSizePx
+    val measured = paint.measureText(text)
+    if (measured > maxWidthPx && measured > 0f) {
+        paint.textSize = (baseTextSizePx * (maxWidthPx / measured)).coerceAtLeast(minTextSizePx)
+    }
+    drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
 }
 
 private fun DrawScope.drawSleepStagesCard(

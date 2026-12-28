@@ -1,6 +1,7 @@
 package one.aozora.darkhour.ui.settings
 
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,8 +28,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import one.aozora.darkhour.BuildConfig
+import one.aozora.darkhour.R
 import one.aozora.darkhour.data.HealthConnectFileOperation
 import one.aozora.darkhour.data.HealthDataRange
 import one.aozora.darkhour.data.SleepExportPreparation
@@ -36,6 +40,12 @@ import one.aozora.darkhour.data.SleepExportRange
 import one.aozora.darkhour.data.SleepFileDecoderRegistry
 import one.aozora.darkhour.data.SleepFileFormatInfo
 import one.aozora.darkhour.ui.HealthConnectState
+import one.aozora.darkhour.ui.LocalActogramDisplay
+import one.aozora.darkhour.ui.LocalAppSettings
+import one.aozora.darkhour.ui.LocalScheduleState
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
+import one.aozora.darkhour.ui.theme.DarkHourTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -49,11 +59,22 @@ internal fun ImportExportSettingsSection(
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showImageExportDialog by remember { mutableStateOf(false) }
     var showSupportedFormats by remember { mutableStateOf(false) }
     val supportedFormats = remember { SleepFileDecoderRegistry().supportedFormats }
+    val settings = LocalAppSettings.current.settings
+    val displayOptions = LocalActogramDisplay.current.options
+    val scheduleEntries = LocalScheduleState.current.entries
+    val isDarkTheme = DarkHourTheme.colors.isDark
+    val context = LocalContext.current
     var exportStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
     var exportEndDate by remember { mutableStateOf(LocalDate.now()) }
     var selectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var imageStartDate by remember { mutableStateOf(LocalDate.now().minusDays(29)) }
+    var imageEndDate by remember { mutableStateOf(LocalDate.now()) }
+    var imageIncludeStats by remember { mutableStateOf(false) }
+    var imageIncludeForecast by remember { mutableStateOf(settings.forecastDays > 0) }
+    var imageIncludeSchedule by remember { mutableStateOf(displayOptions.showSchedule) }
     val providerAvailable = healthConnect.access.providerAvailable
     val operationIdle = healthConnect.fileOperation == HealthConnectFileOperation.IDLE
 
@@ -159,6 +180,29 @@ internal fun ImportExportSettingsSection(
                     Text("Delete imports")
                 }
             }
+            OutlinedButton(
+                onClick = {
+                    val today = LocalDate.now(ZoneId.systemDefault())
+                    val days = when (val range = healthConnect.dataRange) {
+                        HealthDataRange.DefaultPeriod -> 30
+                        is HealthDataRange.Custom -> range.days
+                        HealthDataRange.EntireHistory -> null
+                    }
+                    imageStartDate = days?.let { today.minusDays(it.toLong() - 1) } ?: LocalDate.ofEpochDay(0)
+                    imageEndDate = today
+                    imageIncludeStats = false
+                    imageIncludeForecast = settings.forecastDays > 0
+                    imageIncludeSchedule = displayOptions.showSchedule
+                    showImageExportDialog = true
+                },
+                enabled = providerAvailable && operationIdle,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("export_image"),
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Text("Image")
+            }
             if (healthConnect.fileWriteSupported) {
                 SettingsSupportingText(
                     text = "Imported records in selected range: ${healthConnect.fileImportedRecordCount}",
@@ -194,6 +238,50 @@ internal fun ImportExportSettingsSection(
                 showExportDialog = false
                 healthConnect.onCreateSleepExportDocument(selectedPackages)
             },
+        )
+    }
+
+    if (showImageExportDialog) {
+        fun submitImageExport(destination: ImageExportDestination) {
+            showImageExportDialog = false
+            val appName = context.getString(R.string.app_name)
+            val request = ImageExportRequest(
+                range = SleepExportRange(
+                    startDate = imageStartDate,
+                    endDate = imageEndDate,
+                    zoneId = ZoneId.systemDefault(),
+                ),
+                includeStats = imageIncludeStats,
+                includeForecast = imageIncludeForecast,
+                includeSchedule = imageIncludeSchedule,
+                darkTheme = isDarkTheme,
+                appVersionLabel = "$appName ${BuildConfig.VERSION_NAME}",
+                use24HourTime = DateFormat.is24HourFormat(context),
+                settings = settings,
+                displayOptions = displayOptions,
+                scheduleEntries = scheduleEntries,
+            )
+            healthConnect.onExportImage(request, destination)
+        }
+
+        ImageExportDialog(
+            startDate = imageStartDate,
+            endDate = imageEndDate,
+            customDays = customDays,
+            includeStats = imageIncludeStats,
+            includeForecast = imageIncludeForecast,
+            includeSchedule = imageIncludeSchedule,
+            configuredForecastDays = settings.forecastDays,
+            onRangeChange = { start, end ->
+                imageStartDate = start
+                imageEndDate = end
+            },
+            onIncludeStatsChange = { imageIncludeStats = it },
+            onIncludeForecastChange = { imageIncludeForecast = it },
+            onIncludeScheduleChange = { imageIncludeSchedule = it },
+            onDismiss = { showImageExportDialog = false },
+            onSave = { submitImageExport(ImageExportDestination.SAVE_FILE) },
+            onShare = { submitImageExport(ImageExportDestination.SHARE) },
         )
     }
 
@@ -449,6 +537,7 @@ internal fun fileOperationProgressLabel(
 ): String? = when (operation) {
     HealthConnectFileOperation.PREPARING_EXPORT -> "Preparing sleep export…"
     HealthConnectFileOperation.EXPORTING -> "Exporting sleep records…"
+    HealthConnectFileOperation.EXPORTING_IMAGE -> "Exporting image…"
     HealthConnectFileOperation.IMPORTING -> if (fileWriteSupported) "Importing sleep files…" else null
     HealthConnectFileOperation.DELETING -> if (fileWriteSupported) "Deleting imported records…" else null
     HealthConnectFileOperation.IDLE -> null

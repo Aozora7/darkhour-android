@@ -37,6 +37,8 @@ import one.aozora.darkhour.data.SleepExportResult
 import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.core.model.SleepRecord
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
 import one.aozora.darkhour.ui.theme.DarkHourTheme
@@ -88,6 +90,7 @@ fun DarkHourApp(
     onPrepareSleepExport: (SleepExportRange) -> Unit = {},
     onCreateSleepExportDocument: (Set<String>) -> Unit = {},
     onCancelSleepExport: () -> Unit = {},
+    onExportImage: (ImageExportRequest, ImageExportDestination) -> Unit = { _, _ -> },
     analysisRecords: List<SleepRecord> = records,
 ) {
     var pagerScrollBlocked by remember { mutableStateOf(false) }
@@ -136,6 +139,7 @@ fun DarkHourApp(
         onPrepareSleepExport = onPrepareSleepExport,
         onCreateSleepExportDocument = onCreateSleepExportDocument,
         onCancelSleepExport = onCancelSleepExport,
+        onExportImage = onExportImage,
     )
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { DestinationItems.size })

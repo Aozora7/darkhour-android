@@ -70,6 +70,10 @@ class ImageExportContentAndLayoutTest {
         assertTrue(withExtras.hasForecastOverlays)
         assertTrue(withExtras.scheduleLegendItems.isNotEmpty())
         assertTrue(withExtras.displayOptions.showSchedule)
+        assertTrue(withExtras.headerMetaLabel.endsWith("sleeps") || withExtras.headerMetaLabel == "1 sleep")
+        assertFalse(withExtras.headerMetaLabel.contains("model", ignoreCase = true))
+        assertFalse(withExtras.headerMetaLabel.contains("Double plot", ignoreCase = true))
+        assertFalse(withExtras.headerMetaLabel.contains("24h", ignoreCase = true))
         val stats = withExtras.stats
         assertNotNull(stats)
         assertEquals(6, stats!!.metrics.size)
@@ -112,11 +116,13 @@ class ImageExportContentAndLayoutTest {
         assertNotNull(statsLayout)
         statsLayout!!
 
-        // 6 metrics arranged in 3 columns x 2 rows
+        // 6 metrics arranged on a single 6-column row without overlap
         assertEquals(6, statsLayout.metricRects.size)
-        assertEquals(statsLayout.metricRects[0].top, statsLayout.metricRects[1].top, 0.01f)
-        assertEquals(statsLayout.metricRects[1].top, statsLayout.metricRects[2].top, 0.01f)
-        assertTrue(statsLayout.metricRects[3].top > statsLayout.metricRects[0].bottom)
+        for (i in 1 until statsLayout.metricRects.size) {
+            assertEquals(statsLayout.metricRects[0].top, statsLayout.metricRects[i].top, 0.01f)
+            assertTrue(statsLayout.metricRects[i].left > statsLayout.metricRects[i - 1].right)
+        }
+        assertTrue(statsLayout.metricRects.last().right <= layout.widthDp)
 
         // All 6 charts arranged in 2 columns x 3 rows
         assertEquals(6, statsLayout.chartSlots.size)

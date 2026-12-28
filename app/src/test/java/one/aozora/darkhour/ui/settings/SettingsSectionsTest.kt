@@ -46,6 +46,13 @@ class SettingsSectionsTest {
                 fileWriteSupported = false,
             ),
         )
+        assertEquals(
+            "Exporting image…",
+            fileOperationProgressLabel(
+                operation = HealthConnectFileOperation.EXPORTING_IMAGE,
+                fileWriteSupported = false,
+            ),
+        )
     }
 
     @Test

@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import one.aozora.darkhour.core.model.SleepRecord
+import one.aozora.darkhour.ui.export.ImageExportRequest
+import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.ZoneId
@@ -179,6 +181,18 @@ class HealthConnectDataController(
 
     fun exportSleepRecords(uri: Uri, packageNames: Set<String>) =
         fileTransfer.exportSleepRecords(uri, packageNames)
+
+    fun exportImageToUri(
+        uri: Uri,
+        request: ImageExportRequest,
+        demoRecords: List<SleepRecord>? = null,
+    ) = fileTransfer.exportImageToUri(uri, request, demoRecords)
+
+    fun exportImageForShare(
+        request: ImageExportRequest,
+        demoRecords: List<SleepRecord>? = null,
+        onReadyToShare: (File) -> Unit,
+    ) = fileTransfer.exportImageForShare(request, demoRecords, onReadyToShare)
 
     fun deleteOwnedSleepRecords() = fileTransfer.deleteOwnedSleepRecords()
 

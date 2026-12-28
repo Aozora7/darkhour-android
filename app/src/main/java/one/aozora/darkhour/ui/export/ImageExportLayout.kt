@@ -72,7 +72,8 @@ internal object ImageExportLayoutDefaults {
     const val LegendRowHeightDp = 20f
     const val SectionGapDp = 16f
     const val GridGapDp = 12f
-    const val MetricCardHeightDp = 82f
+    const val MetricGridGapDp = 8f
+    const val MetricCardHeightDp = 74f
     const val BreakdownCardHeightDp = 104f
     const val ChartHeaderHeightDp = 36f
     const val ChartCanvasHeightDp = 196f
@@ -193,22 +194,24 @@ private fun computeStatsLayout(
     val sectionHeaderY = cursorY
     cursorY += 24f
 
-    // 6 summary metric cards arranged in 3 columns × 2 rows
-    val metricColWidth = (contentWidth - gap * 2f) / 3f
+    // 6 summary metric cards arranged on a single compact 6-column row
+    val metricGap = ImageExportLayoutDefaults.MetricGridGapDp
+    val metricCols = stats.metrics.size.coerceIn(1, 6)
+    val metricColWidth = (contentWidth - metricGap * (metricCols - 1)) / metricCols
     val metricHeight = ImageExportLayoutDefaults.MetricCardHeightDp
     val metricRects = stats.metrics.indices.map { index ->
-        val col = index % 3
-        val row = index / 3
+        val col = index % metricCols
+        val row = index / metricCols
         ExportRectDp(
-            left = padding + col * (metricColWidth + gap),
-            top = cursorY + row * (metricHeight + gap),
+            left = padding + col * (metricColWidth + metricGap),
+            top = cursorY + row * (metricHeight + metricGap),
             width = metricColWidth,
             height = metricHeight,
         )
     }
-    val metricRows = (stats.metrics.size + 2) / 3
+    val metricRows = (stats.metrics.size + metricCols - 1) / metricCols
     if (metricRows > 0) {
-        cursorY += metricRows * metricHeight + (metricRows - 1) * gap + gap
+        cursorY += metricRows * metricHeight + (metricRows - 1) * metricGap + gap
     }
 
     // Breakdown cards (Sleep stages + Sleep episodes per day) side-by-side in 2 columns

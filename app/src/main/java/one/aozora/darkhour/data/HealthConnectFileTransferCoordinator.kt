@@ -13,6 +13,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import one.aozora.darkhour.core.model.SleepRecord
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
+import one.aozora.darkhour.ui.export.buildImageExportContent
+import one.aozora.darkhour.ui.export.prepareSharedImageExportFile
+import one.aozora.darkhour.ui.export.renderImageExportPng
+import one.aozora.darkhour.ui.export.suggestedImageExportFileName
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.time.Clock
 import java.time.ZoneId
 
@@ -143,6 +153,145 @@ internal class HealthConnectFileTransferCoordinator(
         }
     }
 
+    fun exportImageToUri(
+        uri: Uri,
+        request: ImageExportRequest,
+        demoRecords: List<SleepRecord>? = null,
+    ) {
+        if (!beginFileOperation(
+                operation = HealthConnectFileOperation.EXPORTING_IMAGE,
+                requiresWriteSupport = false,
+                requiresProvider = demoRecords == null,
+            )
+        ) {
+            return
+        }
+        fileOperationJob = scope.launch {
+            try {
+                val loaded = loadImageExportRecords(
+                    request = request,
+                    demoRecords = demoRecords,
+                )
+                val content = withContext(Dispatchers.Default) {
+                    buildImageExportContent(
+                        displayRecords = loaded.first,
+                        analysisRecords = loaded.second,
+                        request = request,
+                    )
+                }
+                val result = withContext(Dispatchers.IO) {
+                    val stream = applicationContext.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("The selected image file could not be opened")
+                    stream.use { output ->
+                        BufferedOutputStream(output, IMAGE_EXPORT_STREAM_BUFFER_BYTES).use { buffered ->
+                            renderImageExportPng(
+                                content = content,
+                                output = buffered,
+                                destination = ImageExportDestination.SAVE_FILE,
+                            )
+                        }
+                    }
+                }
+                mutableState.update {
+                    it.copy(
+                        fileOperation = HealthConnectFileOperation.IDLE,
+                        fileOperationMessage = result.summaryText(),
+                        fileOperationErrorMessage = null,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                runCatching { applicationContext.contentResolver.delete(uri, null, null) }
+                throw cancelled
+            } catch (failure: Exception) {
+                runCatching { applicationContext.contentResolver.delete(uri, null, null) }
+                finishFileOperationWithError(failure, "Image export failed")
+            }
+        }
+    }
+
+    fun exportImageForShare(
+        request: ImageExportRequest,
+        demoRecords: List<SleepRecord>? = null,
+        onReadyToShare: (File) -> Unit,
+    ) {
+        if (!beginFileOperation(
+                operation = HealthConnectFileOperation.EXPORTING_IMAGE,
+                requiresWriteSupport = false,
+                requiresProvider = demoRecords == null,
+            )
+        ) {
+            return
+        }
+        fileOperationJob = scope.launch {
+            var shareFile: File? = null
+            try {
+                val loaded = loadImageExportRecords(
+                    request = request,
+                    demoRecords = demoRecords,
+                )
+                val content = withContext(Dispatchers.Default) {
+                    buildImageExportContent(
+                        displayRecords = loaded.first,
+                        analysisRecords = loaded.second,
+                        request = request,
+                    )
+                }
+                val shareOutput = withContext(Dispatchers.IO) {
+                    val fileName = suggestedImageExportFileName(
+                        range = request.range,
+                        includeStats = request.includeStats,
+                    )
+                    val target = prepareSharedImageExportFile(applicationContext, fileName)
+                    shareFile = target
+                    val rendered = BufferedOutputStream(
+                        FileOutputStream(target),
+                        IMAGE_EXPORT_STREAM_BUFFER_BYTES,
+                    ).use { buffered ->
+                        renderImageExportPng(
+                            content = content,
+                            output = buffered,
+                            destination = ImageExportDestination.SHARE,
+                        )
+                    }
+                    target to rendered
+                }
+                mutableState.update {
+                    it.copy(
+                        fileOperation = HealthConnectFileOperation.IDLE,
+                        fileOperationMessage = shareOutput.second.summaryText(),
+                        fileOperationErrorMessage = null,
+                    )
+                }
+                onReadyToShare(shareOutput.first)
+            } catch (cancelled: CancellationException) {
+                shareFile?.let { runCatching { it.delete() } }
+                throw cancelled
+            } catch (failure: Exception) {
+                shareFile?.let { runCatching { it.delete() } }
+                finishFileOperationWithError(failure, "Image share failed")
+            }
+        }
+    }
+
+    private suspend fun loadImageExportRecords(
+        request: ImageExportRequest,
+        demoRecords: List<SleepRecord>?,
+    ): Pair<List<SleepRecord>, List<SleepRecord>> {
+        if (demoRecords != null) {
+            return demoRecords to demoRecords
+        }
+        val imported = withContext(Dispatchers.IO) {
+            HealthConnectClient.getOrCreate(applicationContext).readSleepRecordsForExportRange(
+                range = request.range,
+                ownedPackageName = applicationContext.packageName,
+                hasCompleteHistoryAccess = mutableState.value.historyPermissionState
+                    .hasCompleteHistoryAccess,
+            )
+        }
+        return imported.records.map(ImportedSleepRecord::record) to
+            imported.analysisRecords.map(ImportedSleepRecord::record)
+    }
+
     fun deleteOwnedSleepRecords() {
         if (!beginFileOperation(HealthConnectFileOperation.DELETING)) return
         fileOperationJob = scope.launch {
@@ -176,13 +325,16 @@ internal class HealthConnectFileTransferCoordinator(
     private fun beginFileOperation(
         operation: HealthConnectFileOperation,
         requiresWriteSupport: Boolean = true,
+        requiresProvider: Boolean = true,
     ): Boolean {
         val operationWriteSupported = when (operation) {
             HealthConnectFileOperation.IMPORTING -> mutableState.value.fileWriteSupported
             HealthConnectFileOperation.DELETING -> mutableState.value.fileDeletionSupported
             else -> true
         }
-        if (!isProviderAvailable() || (requiresWriteSupport && !operationWriteSupported)) {
+        if ((requiresProvider && !isProviderAvailable()) ||
+            (requiresWriteSupport && !operationWriteSupported)
+        ) {
             return false
         }
         while (true) {
@@ -218,3 +370,5 @@ internal class HealthConnectFileTransferCoordinator(
         }
     }
 }
+
+private const val IMAGE_EXPORT_STREAM_BUFFER_BYTES = 64 * 1024

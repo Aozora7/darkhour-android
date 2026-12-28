@@ -21,6 +21,8 @@ import one.aozora.darkhour.data.SleepExportResult
 import one.aozora.darkhour.data.SleepFileImportResult
 import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
 import one.aozora.darkhour.ui.settings.MAX_FORECAST_DAYS
@@ -99,6 +101,7 @@ fun rememberDarkHourAppState(
     onPrepareSleepExport: (SleepExportRange) -> Unit,
     onCreateSleepExportDocument: (Set<String>) -> Unit,
     onCancelSleepExport: () -> Unit,
+    onExportImage: (ImageExportRequest, ImageExportDestination) -> Unit = { _, _ -> },
 ): DarkHourAppState = rememberDarkHourAppState(
     DarkHourAppStateInput(
         records = records,
@@ -146,6 +149,7 @@ fun rememberDarkHourAppState(
             onPrepareSleepExport = onPrepareSleepExport,
             onCreateSleepExportDocument = onCreateSleepExportDocument,
             onCancelSleepExport = onCancelSleepExport,
+            onExportImage = onExportImage,
         ),
     ),
 )

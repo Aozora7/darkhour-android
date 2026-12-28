@@ -19,6 +19,8 @@ import one.aozora.darkhour.data.SleepExportResult
 import one.aozora.darkhour.data.SleepRecordDisplayMetadata
 import one.aozora.darkhour.ui.actogram.ActogramDisplayOptions
 import one.aozora.darkhour.ui.actogram.ActogramLayout
+import one.aozora.darkhour.ui.export.ImageExportDestination
+import one.aozora.darkhour.ui.export.ImageExportRequest
 import one.aozora.darkhour.ui.schedule.ScheduleEntry
 import one.aozora.darkhour.ui.settings.AppSettings
 import java.time.LocalDate
@@ -97,6 +99,7 @@ data class HealthConnectState(
     val onPrepareSleepExport: (SleepExportRange) -> Unit,
     val onCreateSleepExportDocument: (Set<String>) -> Unit,
     val onCancelSleepExport: () -> Unit,
+    val onExportImage: (ImageExportRequest, ImageExportDestination) -> Unit = { _, _ -> },
 )
 
 val LocalSleepAnalysis = compositionLocalOf<SleepAnalysisState> {

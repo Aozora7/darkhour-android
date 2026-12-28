@@ -138,6 +138,29 @@ internal suspend fun HealthConnectClient.writeSleepExport(
     return SleepExportResult(exported, packageNames.size)
 }
 
+internal suspend fun HealthConnectClient.readSleepRecordsForExportRange(
+    range: SleepExportRange,
+    ownedPackageName: String,
+    hasCompleteHistoryAccess: Boolean,
+): ImportedSleepRecords {
+    val accumulator = ImportedSleepAccumulator(range.zoneId, ownedPackageName)
+    forEachAccessibleSleepRecordPage(
+        range = range,
+        origins = emptySet(),
+        ownedPackageName = ownedPackageName,
+        hasCompleteHistoryAccess = hasCompleteHistoryAccess,
+    ) { records ->
+        accumulator.add(records)
+    }
+    val resolved = accumulator.resolvedRecords()
+    return ImportedSleepRecords(
+        records = resolved.records,
+        analysisRecords = resolved.analysisRecords,
+        totalHistoryDays = null,
+        fileImportedRecordCount = accumulator.fileImportedRecordCount,
+    )
+}
+
 private suspend fun HealthConnectClient.forEachAccessibleSleepRecordPage(
     range: SleepExportRange,
     origins: Set<DataOrigin>,
