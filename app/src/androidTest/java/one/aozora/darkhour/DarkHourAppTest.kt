@@ -611,6 +611,8 @@ class DarkHourAppTest {
         composeRule.onNodeWithTag("export_image").performScrollTo().performClick()
         composeRule.onNodeWithTag("image_export_fullscreen_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("image_export_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("image_export_preset_180d").assertIsDisplayed()
+        composeRule.onNodeWithTag("image_export_preset_1y").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("image_export_width_wide").performClick()
         composeRule.onNodeWithTag("image_export_include_stats").performClick()
         composeRule.onNodeWithTag("image_export_include_forecast").performClick()
@@ -624,6 +626,9 @@ class DarkHourAppTest {
             assertTrue(lastRequest?.includeSchedule == true)
             assertTrue(lastRequest?.doublePlot == true)
             assertEquals(1000f, lastRequest?.widthDp)
+            val range = lastRequest?.range
+            assertEquals(LocalDate.now(), range?.endDate)
+            assertEquals(LocalDate.now().minusYears(1).plusDays(1), range?.startDate)
         }
 
         // Reopening the dialog remembers persisted export preferences

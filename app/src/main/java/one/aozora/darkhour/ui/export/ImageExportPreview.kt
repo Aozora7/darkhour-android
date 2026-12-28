@@ -2,18 +2,23 @@ package one.aozora.darkhour.ui.export
 
 import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,15 +31,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -42,15 +52,17 @@ import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import one.aozora.darkhour.core.model.SleepRecord
+import one.aozora.darkhour.data.SleepExportRange
 import one.aozora.darkhour.ui.actogram.ActogramDisplayRow
 import one.aozora.darkhour.ui.actogram.ActogramDrawPaints
+import one.aozora.darkhour.ui.actogram.ActogramMetricsDefaults
 import one.aozora.darkhour.ui.actogram.ActogramOrder
 import one.aozora.darkhour.ui.actogram.calculateActogramLabelWidthPx
 import one.aozora.darkhour.ui.actogram.drawActogram
 import one.aozora.darkhour.ui.actogram.isTauMode
-import one.aozora.darkhour.ui.actogram.label
 import one.aozora.darkhour.ui.stats.StatsChartDrawResources
 import one.aozora.darkhour.ui.stats.statsChartPalette
+import one.aozora.darkhour.ui.theme.DarkHourColors
 import one.aozora.darkhour.ui.theme.darkHourColorScheme
 import one.aozora.darkhour.ui.theme.darkHourColors
 import java.time.LocalDate
@@ -61,6 +73,7 @@ private const val PREVIEW_MAX_ROWS = 9
 private const val PREVIEW_HEAD_ROWS = 4
 private const val PREVIEW_TAIL_ROWS = 3
 private const val PREVIEW_RENDER_DENSITY = 1f
+private val PREVIEW_CUT_HEIGHT = 24.dp
 
 internal data class ImageExportPreviewSummary(
     val estimatedWidthPx: Int,
@@ -74,12 +87,22 @@ internal data class PreviewSourceSelection(
     val isEstimatedRange: Boolean,
 )
 
-internal fun samplePreviewDisplayRows(
+internal data class PreviewRowSlice(
+    val headCount: Int,
+    val tailCount: Int,
+    val omittedRowCount: Int,
+) {
+    val isCut: Boolean get() = omittedRowCount > 0
+}
+
+internal fun computePreviewRowSlice(
     rows: List<ActogramDisplayRow>,
     order: ActogramOrder,
     maxRows: Int = PREVIEW_MAX_ROWS,
-): List<ActogramDisplayRow> {
-    if (rows.size <= maxRows) return rows
+): PreviewRowSlice {
+    if (rows.size <= maxRows) {
+        return PreviewRowSlice(headCount = rows.size, tailCount = 0, omittedRowCount = 0)
+    }
 
     val forecastEdgeCount = when (order) {
         ActogramOrder.NEWEST_FIRST -> rows.takeWhile { it.isForecastOnlyRow() }.size
@@ -93,7 +116,9 @@ internal fun samplePreviewDisplayRows(
         ActogramOrder.NEWEST_FIRST -> PREVIEW_TAIL_ROWS
         ActogramOrder.OLDEST_FIRST -> maxOf(PREVIEW_HEAD_ROWS, (forecastEdgeCount + 2).coerceAtMost(6))
     }
-    if (headCount + tailCount + 1 >= rows.size) return rows
+    if (headCount + tailCount >= rows.size) {
+        return PreviewRowSlice(headCount = rows.size, tailCount = 0, omittedRowCount = 0)
+    }
 
     val omitted = rows.subList(headCount, rows.size - tailCount)
     val omittedCount = omitted.sumOf { row ->
@@ -102,48 +127,16 @@ internal fun samplePreviewDisplayRows(
             else -> 1
         }
     }
-    val firstOmitted = omitted.first()
-    val lastOmitted = omitted.last()
-    val minDate = minOf(firstOmitted.date, lastOmitted.date)
-    val maxDate = maxOf(firstOmitted.date, lastOmitted.date)
-
-    val divider = ActogramDisplayRow.Gap(
+    return PreviewRowSlice(
+        headCount = headCount,
+        tailCount = tailCount,
         omittedRowCount = omittedCount,
-        firstOmittedDate = minDate,
-        lastOmittedDate = maxDate,
-        startTime = firstOmitted.startTime,
-        date = minDate,
     )
-    return rows.take(headCount) + divider + rows.takeLast(tailCount)
 }
 
 private fun ActogramDisplayRow.isForecastOnlyRow(): Boolean {
     val data = this as? ActogramDisplayRow.Data ?: return false
     return data.row.sleeps.isEmpty() && data.row.overlays.any { !it.isGap && it.isForecast }
-}
-
-internal fun buildPreviewExportContent(
-    fullContent: ImageExportContent,
-    maxRows: Int = PREVIEW_MAX_ROWS,
-): ImageExportContent {
-    val sampledRows = samplePreviewDisplayRows(
-        rows = fullContent.displayedRows,
-        order = fullContent.displayOptions.order,
-        maxRows = maxRows,
-    )
-    if (sampledRows.size == fullContent.displayedRows.size) return fullContent
-    val sampledLabels = sampledRows.map { row ->
-        row.label(
-            rowHours = fullContent.actogramLayout.rowHours,
-            zoneOffset = fullContent.actogramLayout.zoneOffset,
-            use24HourTime = fullContent.request.use24HourTime,
-            useIsoDateTime = fullContent.request.settings.useIsoDateTime,
-        )
-    }
-    return fullContent.copy(
-        displayedRows = sampledRows,
-        displayedLabels = sampledLabels,
-    )
 }
 
 internal fun selectPreviewSourceRecords(
@@ -173,13 +166,17 @@ internal fun selectPreviewSourceRecords(
 
 private data class PreparedPreviewContent(
     val fullContent: ImageExportContent,
-    val sampledContent: ImageExportContent,
+    val slice: PreviewRowSlice,
     val isEstimatedRange: Boolean,
-    val originalRequestRange: one.aozora.darkhour.data.SleepExportRange,
+    val originalRequestRange: SleepExportRange,
 )
 
 private data class RenderedExportPreview(
-    val bitmap: ImageBitmap,
+    val topBitmap: ImageBitmap,
+    val bottomBitmap: ImageBitmap?,
+    val omittedRowCount: Int,
+    val isTauMode: Boolean,
+    val colors: DarkHourColors,
     val summary: ImageExportPreviewSummary,
 )
 
@@ -210,9 +207,13 @@ private fun preparePreviewContent(
         analysisRecords = source.records,
         request = previewRequest,
     )
+    val slice = computePreviewRowSlice(
+        rows = fullContent.displayedRows,
+        order = fullContent.displayOptions.order,
+    )
     return PreparedPreviewContent(
         fullContent = fullContent,
-        sampledContent = buildPreviewExportContent(fullContent),
+        slice = slice,
         isEstimatedRange = source.isEstimatedRange,
         originalRequestRange = request.range,
     )
@@ -236,10 +237,6 @@ private fun renderPreparedPreview(
             rowHeightDp = rowHeightDp,
             doublePlot = doublePlot,
         ),
-    )
-    val sampledContent = prepared.sampledContent.copy(
-        request = adjustedFull.request,
-        displayOptions = adjustedFull.displayOptions,
     )
 
     val colorScheme = darkHourColorScheme(darkTheme)
@@ -288,67 +285,163 @@ private fun renderPreparedPreview(
         density = PREVIEW_RENDER_DENSITY,
         paint = textPaints.regular,
     )
-    val previewLayout = computeImageExportLayout(
-        content = sampledContent,
+    val previewBaseLayout = computeImageExportLayout(
+        content = adjustedFull,
         legendLineCount = previewLegendLines.size,
         widthDp = widthDp,
         density = PREVIEW_RENDER_DENSITY,
     )
 
     val density = Density(density = PREVIEW_RENDER_DENSITY, fontScale = 1f)
-    val rowHeightPx = previewLayout.effectiveRowHeightDp * PREVIEW_RENDER_DENSITY
+    val widthPx = previewBaseLayout.widthPx.coerceAtLeast(1)
+    val headerHeightPx = previewBaseLayout.headerHeightPx
+    val axisHeightPx = ActogramMetricsDefaults.AxisHeightDp * PREVIEW_RENDER_DENSITY
+    val effectiveRowHeightDp = previewBaseLayout.effectiveRowHeightDp
+    val rowHeightPx = effectiveRowHeightDp * PREVIEW_RENDER_DENSITY
+    val tauMode = isTauMode(adjustedFull.actogramLayout.rowHours)
     val labelWidthPx = calculateActogramLabelWidthPx(
-        labels = sampledContent.displayedLabels,
+        labels = adjustedFull.displayedLabels,
         rowHeightPx = rowHeightPx,
         density = PREVIEW_RENDER_DENSITY,
-        showDateLabels = sampledContent.displayOptions.showDateLabels,
-        tauMode = isTauMode(sampledContent.actogramLayout.rowHours),
+        showDateLabels = adjustedFull.displayOptions.showDateLabels,
+        tauMode = tauMode,
         useIsoDateTime = adjustedFull.request.settings.useIsoDateTime,
     )
-
-    val bitmap = createBitmap(
-        width = previewLayout.widthPx.coerceAtLeast(1),
-        height = previewLayout.totalHeightPx.coerceAtLeast(1),
-    )
-    val androidCanvas = AndroidCanvas(bitmap)
-    androidCanvas.drawColor(colorScheme.surface.toArgb())
     val drawScope = CanvasDrawScope()
+    val slice = prepared.slice
+    val summary = ImageExportPreviewSummary(
+        estimatedWidthPx = fullLayout.widthPx,
+        estimatedHeightPx = estimatedHeightPx,
+        isEstimatedRange = prepared.isEstimatedRange,
+        isHeightCompacted = fullLayout.isHeightCompacted,
+    )
+
+    if (!slice.isCut || !adjustedFull.actogramLayout.hasRealData) {
+        val fullBitmap = createBitmap(
+            width = widthPx,
+            height = previewBaseLayout.totalHeightPx.coerceAtLeast(1),
+        )
+        val canvas = AndroidCanvas(fullBitmap)
+        canvas.drawColor(colorScheme.surface.toArgb())
+
+        drawPreviewRegion(
+            androidCanvas = canvas,
+            drawScope = drawScope,
+            density = density,
+            leftPx = 0f,
+            topPx = 0f,
+            widthPx = widthPx.toFloat(),
+            heightPx = headerHeightPx.toFloat(),
+        ) {
+            drawExportHeader(
+                content = adjustedFull,
+                legendLines = previewLegendLines,
+                headerHeightDp = previewBaseLayout.headerHeightDp,
+                colorScheme = colorScheme,
+                paints = textPaints,
+            )
+        }
+
+        drawPreviewRegion(
+            androidCanvas = canvas,
+            drawScope = drawScope,
+            density = density,
+            leftPx = 0f,
+            topPx = previewBaseLayout.actogramTopPx.toFloat(),
+            widthPx = widthPx.toFloat(),
+            heightPx = previewBaseLayout.actogramHeightPx.toFloat(),
+        ) {
+            drawActogram(
+                layout = adjustedFull.actogramLayout,
+                displayedRows = adjustedFull.displayedRows,
+                displayedLabels = adjustedFull.displayedLabels,
+                visibleRows = adjustedFull.displayedRows.indices,
+                verticalScrollOffset = 0f,
+                rowHeightDp = effectiveRowHeightDp,
+                options = adjustedFull.displayOptions,
+                selection = null,
+                use24HourTime = adjustedFull.request.use24HourTime,
+                useIsoDateTime = adjustedFull.request.settings.useIsoDateTime,
+                labelWidth = labelWidthPx,
+                reservedLeftAxisPx = 0f,
+                colors = colors,
+                paints = actogramPaints,
+                dayHighlights = adjustedFull.request.settings.dayHighlights,
+                showCurrentTimeIndicator = false,
+            )
+        }
+
+        val stats = adjustedFull.stats
+        val statsLayout = previewBaseLayout.statsLayout
+        if (stats != null && statsLayout != null) {
+            drawPreviewStatsIntoCanvas(
+                canvas = canvas,
+                drawScope = drawScope,
+                density = density,
+                widthPx = widthPx,
+                totalHeightPx = previewBaseLayout.totalHeightPx,
+                stats = stats,
+                statsLayout = statsLayout,
+                colorScheme = colorScheme,
+                colors = colors,
+                statsPalette = statsPalette,
+                textPaints = textPaints,
+                chartResources = chartResources,
+            )
+        }
+
+        return RenderedExportPreview(
+            topBitmap = fullBitmap.asImageBitmap(),
+            bottomBitmap = null,
+            omittedRowCount = 0,
+            isTauMode = tauMode,
+            colors = colors,
+            summary = summary,
+        )
+    }
+
+    // Two-slice rendering so the middle cut divider renders at crisp native UI scale
+    val topActogramHeightPx = ceil(axisHeightPx + slice.headCount * rowHeightPx).toInt()
+    val topBitmapHeightPx = (headerHeightPx + topActogramHeightPx).coerceAtLeast(1)
+    val topBitmap = createBitmap(width = widthPx, height = topBitmapHeightPx)
+    val topCanvas = AndroidCanvas(topBitmap)
+    topCanvas.drawColor(colorScheme.surface.toArgb())
 
     drawPreviewRegion(
-        androidCanvas = androidCanvas,
+        androidCanvas = topCanvas,
         drawScope = drawScope,
         density = density,
         leftPx = 0f,
         topPx = 0f,
-        widthPx = previewLayout.widthPx.toFloat(),
-        heightPx = previewLayout.headerHeightPx.toFloat(),
+        widthPx = widthPx.toFloat(),
+        heightPx = headerHeightPx.toFloat(),
     ) {
         drawExportHeader(
-            content = sampledContent,
+            content = adjustedFull,
             legendLines = previewLegendLines,
-            headerHeightDp = previewLayout.headerHeightDp,
+            headerHeightDp = previewBaseLayout.headerHeightDp,
             colorScheme = colorScheme,
             paints = textPaints,
         )
     }
 
     drawPreviewRegion(
-        androidCanvas = androidCanvas,
+        androidCanvas = topCanvas,
         drawScope = drawScope,
         density = density,
         leftPx = 0f,
-        topPx = previewLayout.actogramTopPx.toFloat(),
-        widthPx = previewLayout.widthPx.toFloat(),
-        heightPx = previewLayout.actogramHeightPx.toFloat(),
+        topPx = headerHeightPx.toFloat(),
+        widthPx = widthPx.toFloat(),
+        heightPx = topActogramHeightPx.toFloat(),
     ) {
         drawActogram(
-            layout = sampledContent.actogramLayout,
-            displayedRows = sampledContent.displayedRows,
-            displayedLabels = sampledContent.displayedLabels,
-            visibleRows = sampledContent.displayedRows.indices,
+            layout = adjustedFull.actogramLayout,
+            displayedRows = adjustedFull.displayedRows,
+            displayedLabels = adjustedFull.displayedLabels,
+            visibleRows = 0 until slice.headCount,
             verticalScrollOffset = 0f,
-            rowHeightDp = previewLayout.effectiveRowHeightDp,
-            options = sampledContent.displayOptions,
+            rowHeightDp = effectiveRowHeightDp,
+            options = adjustedFull.displayOptions,
             selection = null,
             use24HourTime = adjustedFull.request.use24HourTime,
             useIsoDateTime = adjustedFull.request.settings.useIsoDateTime,
@@ -361,58 +454,139 @@ private fun renderPreparedPreview(
         )
     }
 
-    val stats = sampledContent.stats
-    val statsLayout = previewLayout.statsLayout
-    if (stats != null && statsLayout != null) {
-        drawPreviewRegion(
-            androidCanvas = androidCanvas,
-            drawScope = drawScope,
+    val totalRows = adjustedFull.displayedRows.size
+    val bottomRowsStart = totalRows - slice.tailCount
+    val bottomActogramRowsDp = slice.tailCount * effectiveRowHeightDp + 8f
+    val bottomActogramRowsPx = ceil(bottomActogramRowsDp * PREVIEW_RENDER_DENSITY).toInt()
+    val bottomStatsLayout = adjustedFull.stats?.let { stats ->
+        computeImageExportStatsLayout(
+            stats = stats,
+            startTopDp = bottomActogramRowsDp,
+            widthDp = widthDp,
+        )
+    }
+    val bottomBitmapHeightPx = bottomStatsLayout?.let {
+        ceil(it.bottomDp * PREVIEW_RENDER_DENSITY).toInt()
+    } ?: bottomActogramRowsPx
+    val safeBottomHeightPx = bottomBitmapHeightPx.coerceAtLeast(1)
+    val bottomBitmap = createBitmap(width = widthPx, height = safeBottomHeightPx)
+    val bottomCanvas = AndroidCanvas(bottomBitmap)
+    bottomCanvas.drawColor(colors.actogramBackground.toArgb())
+
+    // Shift canvas up by axisHeightPx so row bottomRowsStart aligns flush at y = 0 without a duplicate hour axis
+    val saveCount = bottomCanvas.save()
+    try {
+        bottomCanvas.clipRect(0f, 0f, widthPx.toFloat(), bottomActogramRowsPx.toFloat())
+        bottomCanvas.translate(0f, -axisHeightPx)
+        drawScope.draw(
             density = density,
-            leftPx = 0f,
-            topPx = 0f,
-            widthPx = previewLayout.widthPx.toFloat(),
-            heightPx = previewLayout.totalHeightPx.toFloat(),
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = ComposeCanvas(bottomCanvas),
+            size = Size(widthPx.toFloat(), axisHeightPx + bottomActogramRowsPx),
         ) {
-            drawExportStatsChrome(
-                stats = stats,
-                statsLayout = statsLayout,
-                bandTopDp = statsLayout.sectionTopDp,
-                bandBottomDp = statsLayout.bottomDp,
-                colorScheme = colorScheme,
+            drawActogram(
+                layout = adjustedFull.actogramLayout,
+                displayedRows = adjustedFull.displayedRows,
+                displayedLabels = adjustedFull.displayedLabels,
+                visibleRows = bottomRowsStart until totalRows,
+                verticalScrollOffset = bottomRowsStart * rowHeightPx,
+                rowHeightDp = effectiveRowHeightDp,
+                options = adjustedFull.displayOptions,
+                selection = null,
+                use24HourTime = adjustedFull.request.use24HourTime,
+                useIsoDateTime = adjustedFull.request.settings.useIsoDateTime,
+                labelWidth = labelWidthPx,
+                reservedLeftAxisPx = 0f,
                 colors = colors,
-                paints = textPaints,
+                paints = actogramPaints,
+                dayHighlights = adjustedFull.request.settings.dayHighlights,
+                showCurrentTimeIndicator = false,
             )
         }
-        statsLayout.chartSlots.forEach { slot ->
-            val rect = slot.chartRect
-            drawPreviewRegion(
-                androidCanvas = androidCanvas,
-                drawScope = drawScope,
-                density = density,
-                leftPx = rect.left * PREVIEW_RENDER_DENSITY,
-                topPx = rect.top * PREVIEW_RENDER_DENSITY,
-                widthPx = rect.width * PREVIEW_RENDER_DENSITY,
-                heightPx = rect.height * PREVIEW_RENDER_DENSITY,
-            ) {
-                drawExportStatsChart(
-                    kind = slot.kind,
-                    stats = stats,
-                    palette = statsPalette,
-                    resources = chartResources,
-                )
-            }
-        }
+    } finally {
+        bottomCanvas.restoreToCount(saveCount)
+    }
+
+    val stats = adjustedFull.stats
+    if (stats != null && bottomStatsLayout != null) {
+        drawPreviewStatsIntoCanvas(
+            canvas = bottomCanvas,
+            drawScope = drawScope,
+            density = density,
+            widthPx = widthPx,
+            totalHeightPx = safeBottomHeightPx,
+            stats = stats,
+            statsLayout = bottomStatsLayout,
+            colorScheme = colorScheme,
+            colors = colors,
+            statsPalette = statsPalette,
+            textPaints = textPaints,
+            chartResources = chartResources,
+        )
     }
 
     return RenderedExportPreview(
-        bitmap = bitmap.asImageBitmap(),
-        summary = ImageExportPreviewSummary(
-            estimatedWidthPx = fullLayout.widthPx,
-            estimatedHeightPx = estimatedHeightPx,
-            isEstimatedRange = prepared.isEstimatedRange,
-            isHeightCompacted = fullLayout.isHeightCompacted,
-        ),
+        topBitmap = topBitmap.asImageBitmap(),
+        bottomBitmap = bottomBitmap.asImageBitmap(),
+        omittedRowCount = slice.omittedRowCount,
+        isTauMode = tauMode,
+        colors = colors,
+        summary = summary,
     )
+}
+
+private fun drawPreviewStatsIntoCanvas(
+    canvas: AndroidCanvas,
+    drawScope: CanvasDrawScope,
+    density: Density,
+    widthPx: Int,
+    totalHeightPx: Int,
+    stats: ImageExportStatsSnapshot,
+    statsLayout: ImageExportStatsLayout,
+    colorScheme: androidx.compose.material3.ColorScheme,
+    colors: DarkHourColors,
+    statsPalette: one.aozora.darkhour.ui.stats.StatsChartPalette,
+    textPaints: ImageExportTextPaints,
+    chartResources: StatsChartDrawResources,
+) {
+    drawPreviewRegion(
+        androidCanvas = canvas,
+        drawScope = drawScope,
+        density = density,
+        leftPx = 0f,
+        topPx = 0f,
+        widthPx = widthPx.toFloat(),
+        heightPx = totalHeightPx.toFloat(),
+    ) {
+        drawExportStatsChrome(
+            stats = stats,
+            statsLayout = statsLayout,
+            bandTopDp = statsLayout.sectionTopDp,
+            bandBottomDp = statsLayout.bottomDp,
+            colorScheme = colorScheme,
+            colors = colors,
+            paints = textPaints,
+        )
+    }
+    statsLayout.chartSlots.forEach { slot ->
+        val rect = slot.chartRect
+        drawPreviewRegion(
+            androidCanvas = canvas,
+            drawScope = drawScope,
+            density = density,
+            leftPx = rect.left * PREVIEW_RENDER_DENSITY,
+            topPx = rect.top * PREVIEW_RENDER_DENSITY,
+            widthPx = rect.width * PREVIEW_RENDER_DENSITY,
+            heightPx = rect.height * PREVIEW_RENDER_DENSITY,
+        ) {
+            drawExportStatsChart(
+                kind = slot.kind,
+                stats = stats,
+                palette = statsPalette,
+                resources = chartResources,
+            )
+        }
+    }
 }
 
 private inline fun drawPreviewRegion(
@@ -450,6 +624,8 @@ internal fun ImageExportPreviewPane(
 ) {
     var prepared by remember { mutableStateOf<PreparedPreviewContent?>(null) }
     var preview by remember { mutableStateOf<RenderedExportPreview?>(null) }
+    var isPreparing by remember { mutableStateOf(true) }
+    var isRendering by remember { mutableStateOf(false) }
 
     // Heavy circadian/stats analysis runs only when data/range/stats/forecast/schedule change
     LaunchedEffect(
@@ -472,13 +648,18 @@ internal fun ImageExportPreviewPane(
         request.displayOptions.showDateLabels,
         request.scheduleEntries,
     ) {
-        val selection = selectPreviewSourceRecords(
-            loadedRecords = loadedRecords,
-            allLoadedRecords = allLoadedRecords,
-            request = request,
-        )
-        prepared = withContext(Dispatchers.Default) {
-            preparePreviewContent(selection, request)
+        isPreparing = true
+        try {
+            val selection = selectPreviewSourceRecords(
+                loadedRecords = loadedRecords,
+                allLoadedRecords = allLoadedRecords,
+                request = request,
+            )
+            prepared = withContext(Dispatchers.Default) {
+                preparePreviewContent(selection, request)
+            }
+        } finally {
+            isPreparing = false
         }
     }
 
@@ -491,16 +672,23 @@ internal fun ImageExportPreviewPane(
         request.darkTheme,
     ) {
         val currentPrepared = prepared ?: return@LaunchedEffect
-        preview = withContext(Dispatchers.Default) {
-            renderPreparedPreview(
-                prepared = currentPrepared,
-                widthDp = request.widthDp,
-                rowHeightDp = request.rowHeightDp,
-                doublePlot = request.doublePlot,
-                darkTheme = request.darkTheme,
-            )
+        isRendering = true
+        try {
+            preview = withContext(Dispatchers.Default) {
+                renderPreparedPreview(
+                    prepared = currentPrepared,
+                    widthDp = request.widthDp,
+                    rowHeightDp = request.rowHeightDp,
+                    doublePlot = request.doublePlot,
+                    darkTheme = request.darkTheme,
+                )
+            }
+        } finally {
+            isRendering = false
         }
     }
+
+    val isLoading = preview == null || isPreparing || isRendering
 
     Column(
         modifier = modifier,
@@ -515,24 +703,116 @@ internal fun ImageExportPreviewPane(
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val rendered = preview
-                if (rendered == null) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                } else {
-                    Image(
-                        bitmap = rendered.bitmap,
-                        contentDescription = "Export image preview",
-                        contentScale = ContentScale.Fit,
+            Box(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val rendered = preview
+                    if (rendered == null) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("image_export_preview_loading"),
+                        )
+                    } else {
+                        val density = LocalDensity.current
+                        val hasCut = rendered.bottomBitmap != null && rendered.omittedRowCount > 0
+                        val cutHeightPx = if (hasCut) with(density) { PREVIEW_CUT_HEIGHT.toPx() } else 0f
+                        val availableWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                        val availableHeightPx = (constraints.maxHeight.toFloat() - cutHeightPx).coerceAtLeast(1f)
+                        val imageWidthPx = rendered.topBitmap.width.toFloat().coerceAtLeast(1f)
+                        val totalImageHeightPx = (
+                            rendered.topBitmap.height + (rendered.bottomBitmap?.height ?: 0)
+                            ).toFloat().coerceAtLeast(1f)
+                        val scale = minOf(
+                            availableWidthPx / imageWidthPx,
+                            availableHeightPx / totalImageHeightPx,
+                        )
+                        val displayWidthDp = with(density) { (imageWidthPx * scale).toDp() }
+                        val topHeightDp = with(density) { (rendered.topBitmap.height * scale).toDp() }
+                        val bottomHeightDp = rendered.bottomBitmap?.let {
+                            with(density) { (it.height * scale).toDp() }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .width(displayWidthDp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(rendered.colors.actogramBackground),
+                        ) {
+                            Image(
+                                bitmap = rendered.topBitmap,
+                                contentDescription = "Export image preview",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(topHeightDp),
+                            )
+                            if (hasCut && bottomHeightDp != null) {
+                                PreviewCutDivider(
+                                    omittedRowCount = rendered.omittedRowCount,
+                                    isTauMode = rendered.isTauMode,
+                                    backgroundColor = rendered.colors.actogramBackground,
+                                    lineColor = rendered.colors.actogramGridMajor,
+                                    textColor = rendered.colors.actogramAxisText,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(PREVIEW_CUT_HEIGHT),
+                                )
+                                Image(
+                                    bitmap = rendered.bottomBitmap,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(bottomHeightDp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (preview != null && isLoading) {
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            ),
+                            modifier = Modifier.testTag("image_export_preview_loading"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "Updating preview…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .align(Alignment.TopCenter),
                     )
                 }
             }
@@ -545,12 +825,14 @@ internal fun ImageExportPreviewPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (summary == null) {
-                    "Rendering preview…"
-                } else {
-                    val prefix = if (summary.isEstimatedRange) "~" else ""
-                    val compacted = if (summary.isHeightCompacted) " · Auto-compacted" else ""
-                    "$prefix${summary.estimatedWidthPx} × %,d px$compacted".format(summary.estimatedHeightPx)
+                text = when {
+                    summary == null -> "Rendering preview…"
+                    isLoading -> "Updating preview…"
+                    else -> {
+                        val prefix = if (summary.isEstimatedRange) "~" else ""
+                        val compacted = if (summary.isHeightCompacted) " · Auto-compacted" else ""
+                        "$prefix${summary.estimatedWidthPx} × %,d px$compacted".format(summary.estimatedHeightPx)
+                    }
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -564,5 +846,52 @@ internal fun ImageExportPreviewPane(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PreviewCutDivider(
+    omittedRowCount: Int,
+    isTauMode: Boolean,
+    backgroundColor: Color,
+    lineColor: Color,
+    textColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val unit = when {
+        isTauMode && omittedRowCount == 1 -> "row"
+        isTauMode -> "rows"
+        omittedRowCount == 1 -> "day"
+        else -> "days"
+    }
+    val label = "%,d %s omitted".format(omittedRowCount, unit)
+
+    Box(
+        modifier = modifier
+            .background(backgroundColor)
+            .testTag("image_export_preview_cut"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val y = size.height / 2f
+            drawLine(
+                color = lineColor.copy(alpha = 0.7f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = dashEffect,
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .background(backgroundColor)
+                .padding(horizontal = 8.dp),
+        )
     }
 }

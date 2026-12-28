@@ -316,7 +316,7 @@ class ImageExportContentAndLayoutTest {
     }
 
     @Test
-    fun samplesPreviewRowsWithMiddleGapDividerAndPreservesForecastEdgeRows() {
+    fun computesPreviewRowSliceWithOmittedCountAndPreservesForecastEdgeRows() {
         val content = buildImageExportContent(
             displayRecords = DemoData.records,
             analysisRecords = DemoData.records,
@@ -327,14 +327,19 @@ class ImageExportContentAndLayoutTest {
             ),
         )
         assertTrue(content.displayedRows.size > 15)
-        val preview = buildPreviewExportContent(content)
-        assertTrue(preview.displayedRows.size < content.displayedRows.size)
-        val gaps = preview.displayedRows.filterIsInstance<ActogramDisplayRow.Gap>()
-        assertEquals(1, gaps.size)
-        assertTrue(gaps.single().omittedRowCount > 0)
-        // Top rows still retain forecast overlays
-        val topData = preview.displayedRows.first() as ActogramDisplayRow.Data
-        assertTrue(topData.row.overlays.any { !it.isGap && it.isForecast })
+        val slice = computePreviewRowSlice(
+            rows = content.displayedRows,
+            order = ActogramOrder.NEWEST_FIRST,
+        )
+        assertTrue(slice.isCut)
+        assertTrue(slice.headCount >= 4)
+        assertTrue(slice.tailCount >= 3)
+        assertTrue(slice.omittedRowCount > 0)
+        assertEquals(content.displayedRows.size, slice.headCount + slice.tailCount + slice.omittedRowCount)
+        // Head slice includes forecast overlays plus observed sleep rows
+        val headRows = content.displayedRows.take(slice.headCount).filterIsInstance<ActogramDisplayRow.Data>()
+        assertTrue(headRows.any { row -> row.row.overlays.any { !it.isGap && it.isForecast } })
+        assertTrue(headRows.any { row -> row.row.sleeps.isNotEmpty() })
     }
 
     @Test

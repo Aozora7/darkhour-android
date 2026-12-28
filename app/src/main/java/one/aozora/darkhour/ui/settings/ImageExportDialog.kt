@@ -322,9 +322,10 @@ private fun ImageExportControlsPanel(
         }
 
         // Quick date range presets
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             CompactPresetButton(
                 label = "30 days",
@@ -334,12 +335,30 @@ private fun ImageExportControlsPanel(
                     onRangeChange(today.minusDays(29), today)
                 },
             )
+            if (customDays !in setOf(30, 180, 365)) {
+                CompactPresetButton(
+                    label = "$customDays days",
+                    testTag = "image_export_preset_custom",
+                    onClick = {
+                        val today = LocalDate.now(ZoneId.systemDefault())
+                        onRangeChange(today.minusDays(customDays.coerceAtLeast(1).toLong() - 1), today)
+                    },
+                )
+            }
             CompactPresetButton(
-                label = "$customDays days",
-                testTag = "image_export_preset_custom",
+                label = "180 days",
+                testTag = "image_export_preset_180d",
                 onClick = {
                     val today = LocalDate.now(ZoneId.systemDefault())
-                    onRangeChange(today.minusDays(customDays.coerceAtLeast(1).toLong() - 1), today)
+                    onRangeChange(today.minusDays(179), today)
+                },
+            )
+            CompactPresetButton(
+                label = "1 year",
+                testTag = "image_export_preset_1y",
+                onClick = {
+                    val today = LocalDate.now(ZoneId.systemDefault())
+                    onRangeChange(today.minusYears(1).plusDays(1), today)
                 },
             )
             CompactPresetButton(

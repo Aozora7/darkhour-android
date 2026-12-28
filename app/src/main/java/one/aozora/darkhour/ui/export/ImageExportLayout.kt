@@ -97,7 +97,7 @@ internal fun computeImageExportLayout(
         ImageExportLayoutDefaults.HeaderBottomPaddingDp
 
     val statsOnlyHeightDp = content.stats?.let { stats ->
-        computeStatsLayout(
+        computeImageExportStatsLayout(
             stats = stats,
             startTopDp = 0f,
             widthDp = widthDp,
@@ -137,7 +137,7 @@ internal fun computeImageExportLayout(
 
     val actogramTopDp = headerHeightDp
     val statsLayout = content.stats?.let { stats ->
-        computeStatsLayout(
+        computeImageExportStatsLayout(
             stats = stats,
             startTopDp = actogramTopDp + actogramHeightDp,
             widthDp = widthDp,
@@ -189,7 +189,7 @@ internal fun visibleActogramRowsForBand(
     }
 }
 
-private fun computeStatsLayout(
+internal fun computeImageExportStatsLayout(
     stats: ImageExportStatsSnapshot,
     startTopDp: Float,
     widthDp: Float,
